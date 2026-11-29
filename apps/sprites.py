@@ -37,7 +37,32 @@ DOCUMENT = WINDOW.document
 
 APP_WIDTH = 1050
 APP_HEIGHT = 700
-EXAMPLE_URL = "apps/assets/spritesheet-example.png"
+EXAMPLE_PATH = "apps/assets/spritesheet-example.png"
+
+
+def _example_url():
+    # A bare relative URL resolves against the current page, not
+    # against the app file. From the sandbox page that is
+    # .../scs/sandbox/ and the sheet 404s. From ?app=sprites it is
+    # .../scs/ and the same relative URL works. Resolve against the
+    # SCS root derived from window.location so both entry points
+    # hit the same file.
+    try:
+        href = str(WINDOW.location.href)
+    except Exception:
+        return EXAMPLE_PATH
+    if href == "" or href.startswith("about:") or href.startswith("blob:"):
+        return EXAMPLE_PATH
+    href = href.split("#")[0].split("?")[0]
+    if href.endswith(".html"):
+        base = href.rsplit("/", 1)[0] + "/"
+    elif href.endswith("/"):
+        base = href
+    else:
+        base = href.rsplit("/", 1)[0] + "/"
+    if base.endswith("sandbox/"):
+        base = base[: -len("sandbox/")]
+    return base + EXAMPLE_PATH
 
 EXAMPLE_GRID = {
     "cols": "4", "rows": "4", "frameMode": "auto",
@@ -378,42 +403,14 @@ def _resolve_frame_size(app, values, sheet_w, sheet_h, errors):
 
 
 async def _measure_src(src):
-    fut = aio.Future()
-    img = WINDOW.Image.new()
-    # No crossOrigin for same-origin, relative, data:, blob: URLs.
-    # Setting anonymous taints the canvas and breaks toDataURL.
-
-    def _on_load(event):
-        if not fut.done():
-            fut.set_result(img)
-
-    def _on_error(event):
-        if not fut.done():
-            fut.set_exception(spritesheet_ext.SpritesheetError(
-                "Failed to measure %r. Server returned an error, not 200. %s"
-                % (src, event),
-                code="load_failed",
-            ))
-
-    img.onload = _on_load
-    img.onerror = _on_error
-    img.src = src
-    image = await fut
-    width = image.naturalWidth
-    height = image.naturalHeight
-    if width < 1 or height < 1:
-        raise spritesheet_ext.SpritesheetError(
-            "Measured image has no size.", code="load_failed"
-        )
-    return int(width), int(height)
+    # Single loader: delegate to the extension so measure and load
+    # can never diverge again. The old app copy used Promise.new
+    # and crossOrigin anonymous and failed before from_url ran.
+    return await spritesheet_ext.measure_url(src)
 
 
 async def _measure_file(file):
-    object_url = WINDOW.URL.createObjectURL(file)
-    try:
-        return await _measure_src(object_url)
-    finally:
-        WINDOW.URL.revokeObjectURL(object_url)
+    return await spritesheet_ext.measure_blob(file)
 
 
 def _clear_sheet(app, message):
@@ -441,7 +438,8 @@ def _install_sheet(app, sheet, scale, label):
 
 async def _load_example(app, reset_lab=True):
     app.labErrors = []
-    app.labStatus = "Loading example sheet."
+    example_url = _example_url()
+    app.labStatus = "Loading example sheet from " + example_url
     app.loading = True
     if reset_lab:
         _copy_example_lab(app)
@@ -451,9 +449,9 @@ async def _load_example(app, reset_lab=True):
         _clear_sheet(app, "Example lab has errors.")
         return
     try:
-        sheet_w, sheet_h = await _measure_src(EXAMPLE_URL)
+        sheet_w, sheet_h = await _measure_src(example_url)
     except Exception as exc:
-        app.labErrors = [str(exc)]
+        app.labErrors = [str(exc) + " Tried: " + example_url]
         _clear_sheet(app, "Example failed to measure.")
         return
     frame_w, frame_h = _resolve_frame_size(app, values, sheet_w, sheet_h, errors)
@@ -463,7 +461,7 @@ async def _load_example(app, reset_lab=True):
         return
     try:
         sheet = await spritesheet_ext.Spritesheet.from_url(
-            EXAMPLE_URL,
+            example_url,
             cols=values["cols"], rows=values["rows"],
             frame_width=frame_w, frame_height=frame_h,
             margin=values["margin"], spacing=values["spacing"],
@@ -473,10 +471,11 @@ async def _load_example(app, reset_lab=True):
             transparent_tolerance=values["tolerance"],
         )
     except Exception as exc:
-        app.labErrors = [str(exc)]
+        app.labErrors = [str(exc) + " Tried: " + example_url]
         _clear_sheet(app, "Example failed to load.")
         return
-    _install_sheet(app, sheet, values["scale"], "Example loaded.")
+    _install_sheet(app, sheet, values["scale"],
+                    "Example loaded. %sx%s from %s" % (sheet_w, sheet_h, example_url))
 
 
 async def _apply_lab(app):
@@ -492,7 +491,7 @@ async def _apply_lab(app):
         if app.sourceKind == "file" and app.sourceFile is not None:
             sheet_w, sheet_h = await _measure_file(app.sourceFile)
         else:
-            sheet_w, sheet_h = await _measure_src(EXAMPLE_URL)
+            sheet_w, sheet_h = await _measure_src(_example_url())
     except Exception as exc:
         app.labErrors = [str(exc)]
         _clear_sheet(app, "Could not measure the current source.")
@@ -517,7 +516,7 @@ async def _apply_lab(app):
             )
         else:
             sheet = await spritesheet_ext.Spritesheet.from_url(
-                EXAMPLE_URL,
+                _example_url(),
                 cols=values["cols"], rows=values["rows"],
                 frame_width=frame_w, frame_height=frame_h,
                 margin=values["margin"], spacing=values["spacing"],

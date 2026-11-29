@@ -202,22 +202,40 @@ async def _load_image(src, cross_origin):
     img = WINDOW.Image.new()
     if cross_origin is not None:
         img.crossOrigin = cross_origin
+    settled = [False]
 
     def _on_load(event):
-        if not fut.done():
-            fut.set_result(img)
+        if settled[0]:
+            return
+        settled[0] = True
+        fut.set_result(img)
 
     def _on_error(event):
-        if not fut.done():
-            fut.set_exception(SpritesheetError(
-                "Failed to load image from %r. Check that the file exists "
-                "at that path and the server returned 200, not 404. %s"
-                % (src, event),
-                code="load_failed",
-            ))
+        if settled[0]:
+            return
+        settled[0] = True
+        fut.set_exception(SpritesheetError(
+            "Failed to load image from %r. Check that the file exists "
+            "at that path and the server returned 200, not 404. %s"
+            % (src, event),
+            code="load_failed",
+        ))
 
+    # Bind both ways: Brython Image wraps a JS Image. Some builds
+    # only fire bind, some only fire onload assignment. Both call
+    # the same handler, settled guards the double call.
     img.onload = _on_load
     img.onerror = _on_error
+    try:
+        img.bind("load", _on_load)
+        img.bind("error", _on_error)
+    except Exception:
+        pass
+    try:
+        img.addEventListener("load", _on_load)
+        img.addEventListener("error", _on_error)
+    except Exception:
+        pass
     img.src = src
     image = await fut
     if image is None:
@@ -259,6 +277,24 @@ def _image_size(image):
             code="load_failed",
         )
     return width, height
+
+
+async def measure_url(url):
+    """Return (width, height) for a URL, using the same loader as from_url."""
+    image = await _load_image(url, _cross_origin_for_url(url))
+    return _image_size(image)
+
+
+async def measure_blob(blob):
+    """Return (width, height) for a Blob or File."""
+    if blob is None:
+        raise SpritesheetError("measure_blob needs a Blob or File.", code="bad_metadata")
+    object_url = WINDOW.URL.createObjectURL(blob)
+    try:
+        image = await _load_image(object_url, None)
+        return _image_size(image)
+    finally:
+        WINDOW.URL.revokeObjectURL(object_url)
 
 
 class Animation:
