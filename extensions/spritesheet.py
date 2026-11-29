@@ -221,21 +221,10 @@ async def _load_image(src, cross_origin):
             code="load_failed",
         ))
 
-    # Bind both ways: Brython Image wraps a JS Image. Some builds
-    # only fire bind, some only fire onload assignment. Both call
-    # the same handler, settled guards the double call.
-    img.onload = _on_load
-    img.onerror = _on_error
-    try:
-        img.bind("load", _on_load)
-        img.bind("error", _on_error)
-    except Exception:
-        pass
-    try:
-        img.addEventListener("load", _on_load)
-        img.addEventListener("error", _on_error)
-    except Exception:
-        pass
+    # One binding: Brython bind, same as the file input in the app.
+    # No onload assignment, no addEventListener, no second path.
+    img.bind("load", _on_load)
+    img.bind("error", _on_error)
     img.src = src
     image = await fut
     if image is None:
@@ -247,11 +236,27 @@ async def _load_image(src, cross_origin):
 
 
 def _cross_origin_for_url(url):
-    # Relative paths, data: URLs, and blob: URLs are same-origin.
-    # Return None so no crossOrigin attribute is set.
+    # Single rule: same-origin never sets crossOrigin.
+    # A 200 in Network means the bytes arrived. Setting
+    # crossOrigin="anonymous" on a same-origin file forces a CORS
+    # fetch, and without Access-Control-Allow-Origin the browser
+    # rejects the image for canvas use even though the HTTP
+    # request returned 200. That is exactly the NO SHEET LOADED
+    # failure: load at network level, reject at canvas level.
+    # Relative, data:, blob: are same-origin. Absolute http(s)
+    # is same-origin when its origin equals page origin.
     if url.startswith("data:") or url.startswith("blob:"):
         return None
     if url.startswith("http://") or url.startswith("https://"):
+        try:
+            page_origin = str(WINDOW.location.origin)
+        except Exception:
+            page_origin = ""
+        # origin is scheme + host + port, up to third slash
+        rest = url.split("://", 1)[1]
+        url_origin = url.split("://", 1)[0] + "://" + rest.split("/", 1)[0]
+        if page_origin != "" and url_origin == page_origin:
+            return None
         return "anonymous"
     return None
 
@@ -546,7 +551,7 @@ class Spritesheet:
                           margin, spacing, origin_x, origin_y, animations,
                           transparent_color, transparent_tolerance):
         width, height = _image_size(image)
-        return cls(
+        sheet = cls(
             image, sheet_width=width, sheet_height=height,
             cols=cols, rows=rows, frame_width=frame_width,
             frame_height=frame_height, margin=margin, spacing=spacing,
@@ -554,6 +559,15 @@ class Spritesheet:
             transparent_color=transparent_color,
             transparent_tolerance=transparent_tolerance,
         )
+        # Eager slicing: build the metadata object AND slice every
+        # frame now. Lazy slicing hid the real failure: the image
+        # bytes arrived (200) but canvas export failed, and the
+        # app had already claimed the sheet was loaded. If any
+        # frame cannot be exported, from_url raises here, with
+        # that frame index, and loads nothing. No partial sheet.
+        for index in range(sheet.frame_count):
+            sheet.frame_data_url(index)
+        return sheet
 
     @classmethod
     async def from_url(cls, url, cols, rows, frame_width, frame_height,

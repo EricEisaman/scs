@@ -37,32 +37,11 @@ DOCUMENT = WINDOW.document
 
 APP_WIDTH = 1050
 APP_HEIGHT = 700
-EXAMPLE_PATH = "apps/assets/spritesheet-example.png"
-
-
-def _example_url():
-    # A bare relative URL resolves against the current page, not
-    # against the app file. From the sandbox page that is
-    # .../scs/sandbox/ and the sheet 404s. From ?app=sprites it is
-    # .../scs/ and the same relative URL works. Resolve against the
-    # SCS root derived from window.location so both entry points
-    # hit the same file.
-    try:
-        href = str(WINDOW.location.href)
-    except Exception:
-        return EXAMPLE_PATH
-    if href == "" or href.startswith("about:") or href.startswith("blob:"):
-        return EXAMPLE_PATH
-    href = href.split("#")[0].split("?")[0]
-    if href.endswith(".html"):
-        base = href.rsplit("/", 1)[0] + "/"
-    elif href.endswith("/"):
-        base = href
-    else:
-        base = href.rsplit("/", 1)[0] + "/"
-    if base.endswith("sandbox/"):
-        base = base[: -len("sandbox/")]
-    return base + EXAMPLE_PATH
+EXAMPLE_URL = "apps/assets/spritesheet-example.png"
+# Single canonical URL. Relative, same-origin, no crossOrigin.
+# The app is exec'd text, it has no file base, so this resolves
+# against the page URL. Sandbox and ?app= are the same page
+# origin, so there is no second URL to try.
 
 EXAMPLE_GRID = {
     "cols": "4", "rows": "4", "frameMode": "auto",
@@ -438,7 +417,7 @@ def _install_sheet(app, sheet, scale, label):
 
 async def _load_example(app, reset_lab=True):
     app.labErrors = []
-    example_url = _example_url()
+    example_url = EXAMPLE_URL
     app.labStatus = "Loading example sheet from " + example_url
     app.loading = True
     if reset_lab:
@@ -491,7 +470,7 @@ async def _apply_lab(app):
         if app.sourceKind == "file" and app.sourceFile is not None:
             sheet_w, sheet_h = await _measure_file(app.sourceFile)
         else:
-            sheet_w, sheet_h = await _measure_src(_example_url())
+            sheet_w, sheet_h = await _measure_src(EXAMPLE_URL)
     except Exception as exc:
         app.labErrors = [str(exc)]
         _clear_sheet(app, "Could not measure the current source.")
@@ -516,7 +495,7 @@ async def _apply_lab(app):
             )
         else:
             sheet = await spritesheet_ext.Spritesheet.from_url(
-                _example_url(),
+                EXAMPLE_URL,
                 cols=values["cols"], rows=values["rows"],
                 frame_width=frame_w, frame_height=frame_h,
                 margin=values["margin"], spacing=values["spacing"],
