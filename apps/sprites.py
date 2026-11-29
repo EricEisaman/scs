@@ -982,9 +982,27 @@ def onAppStart(app):
             app.labStatus = "No file picked."
 
     file_input.bind("change", _on_file_change)
-    print("[sprites] onAppStart enter, loading example: " + EXAMPLE_URL)
-    aio.run(_load_example(app, reset_lab=False))
-    print("[sprites] onAppStart done, sheet=" + str(app.sheet is not None) + " loading=" + str(app.loading))
+    app.labStatus = "onAppStart enter"
+    try:
+        window.console.log("[sprites] onAppStart enter " + EXAMPLE_URL)
+    except Exception:
+        pass
+    print("[sprites] onAppStart enter " + EXAMPLE_URL)
+    try:
+        aio.run(_load_example(app, reset_lab=False))
+    except Exception as exc:
+        app.labErrors = ["onAppStart aio.run failed: " + str(exc)]
+        app.labStatus = "onAppStart aio.run failed"
+        try:
+            window.console.log("[sprites] onAppStart aio.run failed: " + str(exc))
+        except Exception:
+            pass
+        print("[sprites] onAppStart aio.run failed: " + str(exc))
+    try:
+        window.console.log("[sprites] onAppStart done sheet=" + str(app.sheet is not None) + " loading=" + str(app.loading) + " errors=" + str(app.labErrors))
+    except Exception:
+        pass
+    print("[sprites] onAppStart done sheet=" + str(app.sheet is not None) + " loading=" + str(app.loading) + " errors=" + str(app.labErrors))
 
 
 def onKeyHold(app, keys):
