@@ -378,21 +378,27 @@ def _resolve_frame_size(app, values, sheet_w, sheet_h, errors):
 
 
 async def _measure_src(src):
-    def _executor(resolve, reject):
-        img = WINDOW.Image.new()
-        img.crossOrigin = "anonymous"
+    fut = aio.Future()
+    img = WINDOW.Image.new()
+    # No crossOrigin for same-origin, relative, data:, blob: URLs.
+    # Setting anonymous taints the canvas and breaks toDataURL.
 
-        def _on_load(event):
-            resolve(img)
+    def _on_load(event):
+        if not fut.done():
+            fut.set_result(img)
 
-        def _on_error(event):
-            reject(WINDOW.Error.new("Failed to load image: " + str(src)))
+    def _on_error(event):
+        if not fut.done():
+            fut.set_exception(spritesheet_ext.SpritesheetError(
+                "Failed to measure %r. Server returned an error, not 200. %s"
+                % (src, event),
+                code="load_failed",
+            ))
 
-        img.onload = _on_load
-        img.onerror = _on_error
-        img.src = src
-
-    image = await WINDOW.Promise.new(_executor)
+    img.onload = _on_load
+    img.onerror = _on_error
+    img.src = src
+    image = await fut
     width = image.naturalWidth
     height = image.naturalHeight
     if width < 1 or height < 1:
@@ -1099,9 +1105,15 @@ def redrawAll(app):
             _draw_lab_overlay(app)
         return
     if app.sheet is None or app.sprite is None:
-        drawLabel("No sheet loaded.", 525, 320, fill="white", size=20, bold=True)
+        drawLabel("No sheet loaded.", 525, 300, fill="white", size=20, bold=True)
         drawLabel("Press SPRITESHEETS LAB, then Reload Example or Pick PNG.",
-                  525, 360, fill="white", size=14)
+                  525, 335, fill="white", size=14)
+        drawLabel(app.labStatus, 525, 365, fill=rgb(174, 184, 198), size=13)
+        if len(app.labErrors) > 0:
+            y = 390
+            for line in _split_lines(app.labErrors[0], 70)[:3]:
+                drawLabel(line, 525, y, fill=rgb(255, 180, 180), size=12)
+                y += 18
         _draw_hud(app)
         if app.showLab:
             _draw_lab_overlay(app)
