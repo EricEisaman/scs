@@ -207,7 +207,7 @@ async def _load_image(src, cross_origin):
 
         img.onload = _on_load
         img.onerror = _on_error
-        img.src = src
+        img.setAttribute("src", src)
 
     image = await WINDOW.Promise.new(_executor)
     if image is None:
