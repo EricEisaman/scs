@@ -37,7 +37,7 @@ calling Sprite.advance from onStep. The app owns animation selection.
 This module never switches animations on its own.
 """
 
-from browser import window
+from browser import aio, window
 from scs import drawImage, drawRect, drawLabel, rgb
 
 WINDOW = window
@@ -189,33 +189,82 @@ async def _load_image(src, cross_origin):
             "Image source must be a non empty string, got %r." % (src,),
             code="bad_metadata",
         )
-    if type(cross_origin) is not str or cross_origin == "":
+    # Same-origin, relative, data:, and blob: URLs must NOT set
+    # crossOrigin. Setting anonymous on a same-origin file without CORS
+    # headers makes the load fail or taints the canvas, and then
+    # toDataURL raises. Only absolute http(s) URLs use anonymous.
+    if cross_origin is not None and type(cross_origin) is not str:
         raise SpritesheetError(
-            "cross_origin must be a non empty string.",
+            "cross_origin must be a string or None.",
             code="bad_metadata",
         )
-
-    def _executor(resolve, reject):
-        img = WINDOW.Image.new()
+    fut = aio.Future()
+    img = WINDOW.Image.new()
+    if cross_origin is not None:
         img.crossOrigin = cross_origin
+    settled = [False]
 
-        def _on_load(event):
-            resolve(img)
+    def _on_load(event):
+        if settled[0]:
+            return
+        settled[0] = True
+        fut.set_result(img)
 
-        def _on_error(event):
-            reject(WINDOW.Error.new("Failed to load image: " + str(src)))
+    def _on_error(event):
+        if settled[0]:
+            return
+        settled[0] = True
+        fut.set_exception(SpritesheetError(
+            "Failed to load image from %r. Check that the file exists "
+            "at that path and the server returned 200, not 404. %s"
+            % (src, event),
+            code="load_failed",
+        ))
 
-        img.onload = _on_load
-        img.onerror = _on_error
-        img.setAttribute("src", src)
-
-    image = await WINDOW.Promise.new(_executor)
+    # mlp.py works with bind + setAttribute. img.src = never fires load
+    # here, same as file_loader.py. One path: bind + setAttribute.
+    img.bind("load", _on_load)
+    img.bind("error", _on_error)
+    img.setAttribute("src", src)
+    image = await fut
     if image is None:
         raise SpritesheetError(
             "Could not load image from %r." % (src,),
             code="load_failed",
         )
     return image
+
+
+def _cross_origin_for_url(url):
+    # Single rule: same-origin never sets crossOrigin.
+    # A 200 in Network means the bytes arrived. Setting
+    # crossOrigin="anonymous" on a same-origin file forces a CORS
+    # fetch, and without Access-Control-Allow-Origin the browser
+    # rejects the image for canvas use even though the HTTP
+    # request returned 200. That is exactly the NO SHEET LOADED
+    # failure: load at network level, reject at canvas level.
+    # Relative, data:, blob: are same-origin. Absolute http(s)
+    # is same-origin when its origin equals page origin.
+    if url.startswith("data:") or url.startswith("blob:"):
+        return None
+    if url.startswith("http://") or url.startswith("https://"):
+        try:
+            page_origin = str(WINDOW.location.origin)
+        except Exception:
+            page_origin = ""
+        # Only set anonymous when different origin is proven.
+        # If origin is unknown, do not guess anonymous. No
+        # crossOrigin is the single rule. A cross-origin image
+        # without it still loads, slicing then raises a clear
+        # tainted error instead of a silent CORS reject.
+        if page_origin == "":
+            return None
+        rest = url.split("://", 1)[1]
+        url_origin = url.split("://", 1)[0] + "://" + rest.split("/", 1)[0]
+        if url_origin == page_origin:
+            return None
+        return "anonymous"
+    return None
 
 
 def _image_size(image):
@@ -239,6 +288,24 @@ def _image_size(image):
             code="load_failed",
         )
     return width, height
+
+
+async def measure_url(url):
+    """Return (width, height) for a URL, using the same loader as from_url."""
+    image = await _load_image(url, _cross_origin_for_url(url))
+    return _image_size(image)
+
+
+async def measure_blob(blob):
+    """Return (width, height) for a Blob or File."""
+    if blob is None:
+        raise SpritesheetError("measure_blob needs a Blob or File.", code="bad_metadata")
+    object_url = WINDOW.URL.createObjectURL(blob)
+    try:
+        image = await _load_image(object_url, None)
+        return _image_size(image)
+    finally:
+        WINDOW.URL.revokeObjectURL(object_url)
 
 
 class Animation:
@@ -490,7 +557,7 @@ class Spritesheet:
                           margin, spacing, origin_x, origin_y, animations,
                           transparent_color, transparent_tolerance):
         width, height = _image_size(image)
-        return cls(
+        sheet = cls(
             image, sheet_width=width, sheet_height=height,
             cols=cols, rows=rows, frame_width=frame_width,
             frame_height=frame_height, margin=margin, spacing=spacing,
@@ -498,6 +565,15 @@ class Spritesheet:
             transparent_color=transparent_color,
             transparent_tolerance=transparent_tolerance,
         )
+        # Eager slicing: build the metadata object AND slice every
+        # frame now. Lazy slicing hid the real failure: the image
+        # bytes arrived (200) but canvas export failed, and the
+        # app had already claimed the sheet was loaded. If any
+        # frame cannot be exported, from_url raises here, with
+        # that frame index, and loads nothing. No partial sheet.
+        for index in range(sheet.frame_count):
+            sheet.frame_data_url(index)
+        return sheet
 
     @classmethod
     async def from_url(cls, url, cols, rows, frame_width, frame_height,
@@ -509,7 +585,7 @@ class Spritesheet:
                 code="bad_metadata",
             )
         try:
-            image = await _load_image(url, "anonymous")
+            image = await _load_image(url, _cross_origin_for_url(url))
         except Exception as exc:
             raise SpritesheetError(
                 "Could not load image from %r. Check the URL and CORS headers. %s"
@@ -533,7 +609,7 @@ class Spritesheet:
                 code="bad_metadata",
             )
         try:
-            image = await _load_image(data_url, "anonymous")
+            image = await _load_image(data_url, None)
         except Exception as exc:
             raise SpritesheetError(
                 "Could not load image from data URL. %s" % (exc,),
@@ -555,7 +631,7 @@ class Spritesheet:
             )
         object_url = WINDOW.URL.createObjectURL(blob)
         try:
-            image = await _load_image(object_url, "anonymous")
+            image = await _load_image(object_url, None)
         except Exception as exc:
             raise SpritesheetError(
                 "Could not load image from Blob. %s" % (exc,),

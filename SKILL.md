@@ -98,3 +98,24 @@ The last grep is the check. The only `setAttribute("src", ...)` for an image loa
 - `No sheet loaded` with a red error line means the load ran and failed. Read that error. It already names the path and the stage.
 - Network 200 with no load event means the event never fired. It does not mean the image loaded. Check `setAttribute` versus `.src =`.
 - No `_call onAppStart failed` line means `onAppStart` did not raise. The bug is inside the scheduled task, not in `onAppStart` itself.
+
+
+## Version management, one canonical file only
+
+This is the rule that failed before. Follow it every time.
+
+- One deliverable equals one file. For sprites, that is exactly two files: `sprites.py` for the app, `spritesheet.py` for the extension. No second copy.
+- Never create numbered copies: no `_1`, `_lab`, `_lab_1`, `_strict`, `_strict_1`, `_old`, `_new`, `_fixed`. The container auto creates `_1` when you write the same name twice. That is how the wrong file was delivered.
+- Never keep both a lab name and a canonical name. Pick the canonical name at the start and use only that name for every revision.
+- Before every delivery, clear first, then write:
+  1. List every file matching the deliverable name, for example `sprites*.py` and `spritesheet*.py`.
+  2. Delete every old version in one deduped pass. Dedupe the list first, because `sprites*.py` also matches `spritesheet*.py`. A second delete of the same path must not abort the write.
+  3. Write only the canonical files.
+  4. List again. The result must be exactly the canonical files, nothing else.
+- Never deliver from memory of an earlier turn. Before delivery, read the canonical file from disk and grep the critical lines in that file:
+  - Extension must contain `img.setAttribute("src", src)` and must not contain `img.src = src` except in a comment that names the bug.
+  - App must contain `[sprites] onAppStart enter` and `aio.run(_load_example` and must not contain `ensure_future`.
+  - If any check fails, do not deliver. Fix the canonical file, then re-check.
+- When the user says wrong file, stop. Do not deliver another copy on top. Clear all versions first, rewrite the canonical pair from the verified content, then deliver only that pair.
+- The user must copy both files to the codespace. One file alone is a wrong version. After copy, the user must run the codespace grep for the critical line, for example `grep -n "setAttribute.*src" extensions/spritesheet.py`, and the result must show `setAttribute`, not `img.src =`. If it shows the old line, the codespace still has the old file, even if the local file is correct.
+- Never present a list of many versions and let the user pick. Present only the canonical pair.
