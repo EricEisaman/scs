@@ -99,23 +99,98 @@ The last grep is the check. The only `setAttribute("src", ...)` for an image loa
 - Network 200 with no load event means the event never fired. It does not mean the image loaded. Check `setAttribute` versus `.src =`.
 - No `_call onAppStart failed` line means `onAppStart` did not raise. The bug is inside the scheduled task, not in `onAppStart` itself.
 
+## Version management, _N versions, last 3 only
 
-## Version management, one canonical file only
+- Never use random suffixes: no `_lab`, `_strict`, `_old`, `_new`, `_fixed`, `_lab_18`, `_copy`, or date strings. Those are how the wrong file was delivered.
+- Version every app copy with a sequential integer suffix: `sprites_1.py`, `sprites_2.py`, `sprites_3.py`. Same for the extension: `spritesheet_1.py`, `spritesheet_2.py`, `spritesheet_3.py`. Higher N is newer. N never reuses a deleted number and never jumps.
+- Only ever keep the last 3 versions. When you create `_4`, delete `_1` first, so only `_2`, `_3`, `_4` remain. When you create `_5`, delete `_2`, so only `_3`, `_4`, `_5` remain. Never keep `_1` through `_10`.
+- No base file without a suffix for app copies. Do not keep both `sprites.py` and `sprites_3.py`. The deliverable is the highest N file, for example `sprites_3.py`. If a base `sprites.py` exists from an old turn, delete it as part of the prune.
+- Before delivery, list the versioned files. The list must be exactly the last 3, for example `sprites_1.py`, `sprites_2.py`, `sprites_3.py`, nothing else. If the list shows `_lab`, `_strict`, or a base file, prune before delivery.
+- Never deliver from memory. Read the highest N file from disk and grep the critical lines in that file: extension highest N must contain `setAttribute("src"`, app highest N must contain `_debug` helper and `aio.run(_load_example`. If any check fails, do not deliver. Fix the highest N file, then re-check.
+- When the user says wrong file, stop. Do not deliver another copy on top. Prune to last 3 first, fix the highest N, then deliver only that highest N file.
+- The user must copy the highest N file to the codespace. After copy, the codespace grep must show the fix in that file, for example `grep -n "setAttribute.*src" extensions/spritesheet.py` must show `setAttribute`, not `img.src =`.
 
-This is the rule that failed before. Follow it every time.
+## Logger system, SCS style
 
-- One deliverable equals one file. For sprites, that is exactly two files: `sprites.py` for the app, `spritesheet.py` for the extension. No second copy.
-- Never create numbered copies: no `_1`, `_lab`, `_lab_1`, `_strict`, `_strict_1`, `_old`, `_new`, `_fixed`. The container auto creates `_1` when you write the same name twice. That is how the wrong file was delivered.
-- Never keep both a lab name and a canonical name. Pick the canonical name at the start and use only that name for every revision.
-- Before every delivery, clear first, then write:
-  1. List every file matching the deliverable name, for example `sprites*.py` and `spritesheet*.py`.
-  2. Delete every old version in one deduped pass. Dedupe the list first, because `sprites*.py` also matches `spritesheet*.py`. A second delete of the same path must not abort the write.
-  3. Write only the canonical files.
-  4. List again. The result must be exactly the canonical files, nothing else.
-- Never deliver from memory of an earlier turn. Before delivery, read the canonical file from disk and grep the critical lines in that file:
-  - Extension must contain `img.setAttribute("src", src)` and must not contain `img.src = src` except in a comment that names the bug.
-  - App must contain `[sprites] onAppStart enter` and `aio.run(_load_example` and must not contain `ensure_future`.
-  - If any check fails, do not deliver. Fix the canonical file, then re-check.
-- When the user says wrong file, stop. Do not deliver another copy on top. Clear all versions first, rewrite the canonical pair from the verified content, then deliver only that pair.
-- The user must copy both files to the codespace. One file alone is a wrong version. After copy, the user must run the codespace grep for the critical line, for example `grep -n "setAttribute.*src" extensions/spritesheet.py`, and the result must show `setAttribute`, not `img.src =`. If it shows the old line, the codespace still has the old file, even if the local file is correct.
-- Never present a list of many versions and let the user pick. Present only the canonical pair.
+- SCS platform logger is `_debug_log` in `scs_entrypoint.py` line 400. It logs ONCE. Brython `print()` already goes to DevTools, so `console.log` plus `print` duplicates every line and looks like double run.
+- App debug log must follow the same rule: try `window.console.log(msg)` and return, except `print(msg)` only as fallback. Never both. Never canvas `drawLabel` for debug logs.
+- `metrics_log` in `robot_training.py` is NOT the debug log. It is a metrics overlay for per step metrics. Do not use it for debug.
+- `onAppStart` debug: define local `_debug` helper at top of `onAppStart`, call `_debug("[sprites] onAppStart enter ...")` first, then `_debug("[sprites] onAppStart done ...")` after `aio.run`. One call equals one line in console.
+- Canvas `labStatus` and `labErrors` are user facing status, not debug log. Keep them, but do not draw debug log lines with `drawLabel`.
+
+
+## Delivery rule, only latest, only changed
+
+- Only ever give the latest files.
+- Only give the one or ones that changed since the last delivery. If only the app changed, give only the app. If only the extension changed, give only the extension. If only the asset changed, give only the asset. Never give both code files when only one changed.
+- Never give a file that did not change as a refresher.
+- The version number is the proof of latest. The highest N is the latest. Do not give _1 or _2 when _3 is latest, unless _1 or _2 is the one that changed.
+- When the file in the codespace has the wrong size, the fix can be the asset itself, not the code. Do not change the grid to fit a wrong file. Check the asset size first: 534x799 cannot be 4x4, 128x128 can. Restore the correct asset.
+
+## SCS 2D image draw, from scs_2d.py and scs_entrypoint.py
+
+Source: `scs_2d.py` is the 2D renderer. `scs_entrypoint.py:2289` is the Python API.
+
+Renderer, no align:
+
+```python
+def draw_image(self, path, left, top, w, h, opacity=100, rotateAngle=0):
+    ctx.drawImage(img, left, top, w, h)
+```
+
+Python API, has align:
+
+```python
+def drawImage(path, x, y, width=None, height=None, opacity=100, rotateAngle=0,
+              align='center', visible=True, hud=False, centerZ=None):
+    left, top = _resolve_bbox(float(x), float(y), w, h, align)
+    r.draw_image(path, left, top, w, h, opacity=opacity, rotateAngle=rotateAngle)
+```
+
+Rules:
+
+- `drawImage` takes `align`, default `'center'`. With default, `x, y` is the center. With `align='left-top'`, `x, y` is left, top.
+- `draw_image` takes `left, top` only. It has no `align` param. Do not pass `align` to it.
+- `align` appears in `scs_2d.py` only on the label path. That does not mean images have no align. The align conversion lives in `scs_entrypoint.py` via `_resolve_bbox`.
+- Extension draw helpers must pass `align` explicitly. `draw_sprite` and `draw_frame` use `align="center"`. `draw_sprite_left_top` uses `align="left-top"`. Never rely on the default silently.
+- The app passes center coords to `draw_sprite`. Shadow math in the app uses `screen_y + display_h // 2`, which is the bottom edge only if `screen_x, screen_y` is the center. That confirms the center contract.
+
+## Spritesheet extension, pro metadata
+
+The extension must handle all relevant metadata, not just cols, rows, and frame size.
+
+Grid and sheet:
+
+- `name`, `source_url`, `source_kind`, `source_file_name`, `sheetWidth`, `sheetHeight`, `cols`, `rows`, `frameWidth`, `frameHeight`, `margin`, `spacing`, `originX`, `originY`, `frameMode` (`auto` or `explicit`), `scale`, `app`, `version`, `image_format`, `description`, `tags`.
+
+Transparency:
+
+- `transparentMode`: `none`, `color`, or `alpha`. `none` clears color and tolerance. `color` requires `transparentColor` plus `transparentTolerance`. `alpha` uses the image alpha channel and does no color keying.
+- `transparentColor` accepts `None`, `(r, g, b)`, `#rrggbb`, `#rrggbbaa`, or `"transparent"`.
+- `transparentTolerance` is a non negative int.
+
+Frames:
+
+- `frame_names`, `frame_tags`, `frame_durations` are lists with one entry per frame, in index order. `frame_metadata(index)` returns `index, row, col, x, y, width, height, name, tag, duration_ms`.
+- `frame_rect(index)` is exact. No guessing when the grid does not fit the sheet.
+
+Animations:
+
+- Each animation is `frames, fps, loop, pingpong` plus optional `durations` (one ms per frame), `duration_ms`, `tag`, `direction` (`forward`, `reverse`, `pingpong`), `repeat`.
+- `direction='pingpong'` forces `pingpong=True`.
+- `animation_metadata(name)` returns `name, frames, frame_count, fps, loop, pingpong, direction, tag, repeat, durations_ms, total_duration_ms, total_duration_seconds`.
+- Unknown keys in an animation or in sheet metadata raise `bad_metadata`. Nothing is silently ignored.
+
+Round trip and interchange:
+
+- `to_dict()` returns every field above, including `transparentMode`, `frameMode`, `source_*`, `frame_names`, `frame_tags`, `frame_durations` when present.
+- `metadata` is the same dict as `to_dict()`.
+- `from_dict(data, image=...)` rebuilds from that dict. `from_json(text)` detects SCS, Aseprite, TexturePacker, or Piskel JSON and returns the parsed metadata dict.
+- Aseprite: `meta` plus `frames` with `frame {x,y,w,h}`, `duration`, `filename`, and `meta.frameTags` become animations. TexturePacker: `frames` as a dict of `name to {frame}`. Piskel: `piskel` object with `name, description, fps, version`.
+- `from_url`, `from_blob`, `from_data_url`, `from_file` all accept the same metadata kwargs and carry them through `_from_image` to `__init__`. No metadata is dropped on load.
+
+Image load and CORS:
+
+- `crossOrigin` must use `img.setAttribute("crossorigin", value)`, not `img.crossOrigin = value`. Property assignment is the same class of bug as `img.src = src`.
+- Error handlers must not format the event object into the message. The message names the source only.
+- Same origin, relative, `data:`, `blob:` never set `crossOrigin`. Absolute `http(s)` sets `anonymous` only when its origin differs from page origin.

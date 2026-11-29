@@ -90,13 +90,89 @@ def _require_bool(value, name):
     return value
 
 
+def _require_str(value, name):
+    if type(value) is not str or value == "":
+        raise SpritesheetError(
+            "Expected a non empty string for %s, got %r." % (name, value),
+            code="bad_metadata",
+        )
+    return value
+
+
+def _require_dict(value, name):
+    if type(value) is not dict:
+        raise SpritesheetError(
+            "Expected a dict for %s, got %r." % (name, value),
+            code="bad_metadata",
+        )
+    return value
+
+
+def _validate_no_unknown(value, allowed, name):
+    _require_dict(value, name)
+    for key in value:
+        if key not in allowed:
+            raise SpritesheetError(
+                "%s has unknown key %r. Allowed keys: %s."
+                % (name, key, ", ".join(sorted(allowed))),
+                code="bad_metadata",
+            )
+
+
+def _parse_transparent_mode(value, name):
+    if value is None:
+        return "none"
+    if type(value) is not str:
+        raise SpritesheetError(
+            "transparentMode for %s must be none, color, or alpha, got %r."
+            % (name, value),
+            code="bad_metadata",
+        )
+    text = value.strip().lower()
+    if text not in ("none", "color", "alpha"):
+        raise SpritesheetError(
+            "transparentMode for %s must be none, color, or alpha, got %r."
+            % (name, value),
+            code="bad_metadata",
+        )
+    return text
+
+
+def _parse_frame_mode(value, name):
+    if value is None:
+        return "explicit"
+    if type(value) is not str:
+        raise SpritesheetError(
+            "frameMode for %s must be auto or explicit, got %r."
+            % (name, value),
+            code="bad_metadata",
+        )
+    text = value.strip().lower()
+    if text not in ("auto", "explicit"):
+        raise SpritesheetError(
+            "frameMode for %s must be auto or explicit, got %r."
+            % (name, value),
+            code="bad_metadata",
+        )
+    return text
+
+
 def _parse_color(value, name):
     if value is None:
         return None
     if isinstance(value, str):
         text = value.strip()
-        if len(text) == 7 and text.startswith("#"):
+        if text.lower() == "transparent":
+            return (0, 0, 0, 0)
+        if len(text) == 9 and text.startswith("#"):
             try:
+                if len(text) == 9:
+                    return (
+                        int(text[1:3], 16),
+                        int(text[3:5], 16),
+                        int(text[5:7], 16),
+                        int(text[7:9], 16),
+                    )
                 return (
                     int(text[1:3], 16),
                     int(text[3:5], 16),
@@ -104,7 +180,8 @@ def _parse_color(value, name):
                 )
             except ValueError:
                 raise SpritesheetError(
-                    "Bad hex color for %s: %r. Use #rrggbb." % (name, value),
+                    "Bad hex color for %s: %r. Use #rrggbb or #rrggbbaa."
+                    % (name, value),
                     code="bad_metadata",
                 )
         raise SpritesheetError(
@@ -148,12 +225,13 @@ def _normalize_animations(animations):
                 code="bad_metadata",
             )
         spec = animations[name]
-        if type(spec) is not dict:
-            raise SpritesheetError(
-                "Animation %r must be a dict with frames, fps, loop, pingpong, got %r."
-                % (name, spec),
-                code="bad_metadata",
-            )
+        _require_dict(spec, "animation %r" % (name,))
+        _validate_no_unknown(
+            spec,
+            ("frames", "fps", "loop", "pingpong", "durations", "duration_ms",
+             "tag", "direction", "repeat", "frame_tags"),
+            "animation %r" % (name,),
+        )
         for key in ("frames", "fps", "loop", "pingpong"):
             if key not in spec:
                 raise SpritesheetError(
@@ -173,14 +251,60 @@ def _normalize_animations(animations):
         fps = _require_positive_int(spec["fps"], "fps for %s" % (name,))
         loop = _require_bool(spec["loop"], "loop for %s" % (name,))
         pingpong = _require_bool(spec["pingpong"], "pingpong for %s" % (name,))
+        durations = None
+        if "durations" in spec and spec["durations"] is not None:
+            raw = spec["durations"]
+            if type(raw) not in (list, tuple) or len(raw) != len(clean):
+                raise SpritesheetError(
+                    "Animation %r durations must be a list with one ms value per frame, got %r."
+                    % (name, raw),
+                    code="bad_metadata",
+                )
+            durations = []
+            for d in raw:
+                durations.append(_require_positive_int(d, "duration_ms for %s" % (name,)))
+        duration_ms = None
+        if "duration_ms" in spec and spec["duration_ms"] is not None:
+            duration_ms = _require_positive_int(spec["duration_ms"], "duration_ms for %s" % (name,))
+        tag = None
+        if "tag" in spec and spec["tag"] is not None:
+            tag = _require_str(spec["tag"], "tag for %s" % (name,))
+        direction = "forward"
+        if "direction" in spec and spec["direction"] is not None:
+            if type(spec["direction"]) is not str:
+                raise SpritesheetError(
+                    "Animation %r direction must be forward, reverse, or pingpong, got %r."
+                    % (name, spec["direction"]),
+                    code="bad_metadata",
+                )
+            direction = spec["direction"].strip().lower()
+            if direction not in ("forward", "reverse", "pingpong"):
+                raise SpritesheetError(
+                    "Animation %r direction must be forward, reverse, or pingpong, got %r."
+                    % (name, spec["direction"]),
+                    code="bad_metadata",
+                )
+            if direction == "pingpong":
+                pingpong = True
+        repeat = None
+        if "repeat" in spec and spec["repeat"] is not None:
+            repeat = _require_positive_int(spec["repeat"], "repeat for %s" % (name,))
         result[name] = {
             "name": name,
             "frames": clean,
             "fps": fps,
             "loop": loop,
             "pingpong": pingpong,
+            "durations": durations,
+            "duration_ms": duration_ms,
+            "tag": tag,
+            "direction": direction,
+            "repeat": repeat,
         }
     return result
+
+
+
 
 
 async def _load_image(src, cross_origin):
@@ -201,7 +325,7 @@ async def _load_image(src, cross_origin):
     fut = aio.Future()
     img = WINDOW.Image.new()
     if cross_origin is not None:
-        img.crossOrigin = cross_origin
+        img.setAttribute("crossorigin", cross_origin)
     settled = [False]
 
     def _on_load(event):
@@ -216,8 +340,8 @@ async def _load_image(src, cross_origin):
         settled[0] = True
         fut.set_exception(SpritesheetError(
             "Failed to load image from %r. Check that the file exists "
-            "at that path and the server returned 200, not 404. %s"
-            % (src, event),
+            "at that path and the server returned 200, not 404."
+            % (src,),
             code="load_failed",
         ))
 
@@ -311,15 +435,78 @@ async def measure_blob(blob):
 class Animation:
     """One named animation: an ordered list of frame indices plus timing."""
 
-    def __init__(self, name, frames, fps, loop, pingpong):
+    def __init__(self, name, frames, fps, loop, pingpong,
+                 durations=None, duration_ms=None, tag=None,
+                 direction="forward", repeat=None):
         spec = _normalize_animations({name: {
             "frames": frames, "fps": fps, "loop": loop, "pingpong": pingpong,
+            "durations": durations, "duration_ms": duration_ms, "tag": tag,
+            "direction": direction, "repeat": repeat,
         }})[name]
         self.name = spec["name"]
         self.frames = spec["frames"]
         self.fps = spec["fps"]
         self.loop = spec["loop"]
         self.pingpong = spec["pingpong"]
+        self.durations = spec["durations"]
+        self.duration_ms = spec["duration_ms"]
+        self.tag = spec["tag"]
+        self.direction = spec["direction"]
+        self.repeat = spec["repeat"]
+
+    @property
+    def frame_durations_ms(self):
+        if self.durations is not None:
+            return list(self.durations)
+        if self.duration_ms is not None:
+            return [self.duration_ms] * len(self.frames)
+        base = 1000 // self.fps if self.fps > 0 else 0
+        if base < 1:
+            base = 1
+        return [base] * len(self.frames)
+
+    @property
+    def total_duration_ms(self):
+        return sum(self.frame_durations_ms)
+
+    @property
+    def total_duration_seconds(self):
+        return self.total_duration_ms / 1000.0
+
+    def to_dict(self):
+        out = {
+            "frames": list(self.frames),
+            "fps": self.fps,
+            "loop": self.loop,
+            "pingpong": self.pingpong,
+        }
+        if self.durations is not None:
+            out["durations"] = list(self.durations)
+        if self.duration_ms is not None:
+            out["duration_ms"] = self.duration_ms
+        if self.tag is not None:
+            out["tag"] = self.tag
+        if self.direction != "forward":
+            out["direction"] = self.direction
+        if self.repeat is not None:
+            out["repeat"] = self.repeat
+        return out
+
+    def metadata(self):
+        return {
+            "name": self.name,
+            "frames": list(self.frames),
+            "frame_count": len(self.frames),
+            "fps": self.fps,
+            "loop": self.loop,
+            "pingpong": self.pingpong,
+            "direction": self.direction,
+            "tag": self.tag,
+            "repeat": self.repeat,
+            "durations_ms": self.frame_durations_ms,
+            "total_duration_ms": self.total_duration_ms,
+            "total_duration_seconds": self.total_duration_seconds,
+        }
 
     @property
     def frame_count(self):
@@ -364,7 +551,13 @@ class Spritesheet:
     def __init__(self, image, sheet_width, sheet_height, cols, rows,
                  frame_width, frame_height, margin, spacing,
                  origin_x, origin_y, animations,
-                 transparent_color, transparent_tolerance):
+                 transparent_color, transparent_tolerance,
+                 name=None, source_url=None, source_kind=None,
+                 source_file_name=None, frame_mode=None,
+                 transparent_mode=None, scale=None,
+                 frame_names=None, frame_tags=None, frame_durations=None,
+                 app=None, version=None, image_format=None,
+                 description=None, tags=None):
         if image is None:
             raise SpritesheetError(
                 "Spritesheet needs a loaded image.", code="bad_metadata"
@@ -412,12 +605,91 @@ class Spritesheet:
         self.transparent_tolerance = _require_nonnegative_int(
             transparent_tolerance, "transparentTolerance"
         )
+        self.transparent_mode = _parse_transparent_mode(
+            transparent_mode, "transparentMode"
+        )
+        if self.transparent_mode == "none":
+            self.transparent_color = None
+            self.transparent_tolerance = 0
+        if self.transparent_mode == "color" and self.transparent_color is None:
+            raise SpritesheetError(
+                "transparentMode is color but transparentColor is None. Give a color or use mode none or alpha.",
+                code="bad_metadata",
+            )
+        self.frame_mode = _parse_frame_mode(frame_mode, "frameMode")
+        self.name = name if type(name) is str else ""
+        if self.name == "":
+            self.name = source_file_name if type(source_file_name) is str else ""
+        self.source_url = source_url if type(source_url) is str else ""
+        self.source_kind = source_kind if type(source_kind) is str else ""
+        self.source_file_name = source_file_name if type(source_file_name) is str else ""
+        self.scale = scale if type(scale) is int and scale >= 1 else 1
+        self.app = app if type(app) is str else ""
+        self.version = version if type(version) is str else ""
+        self.image_format = image_format if type(image_format) is str else "png"
+        self.description = description if type(description) is str else ""
+        self.tags = list(tags) if type(tags) in (list, tuple) else []
+        for tag in self.tags:
+            if type(tag) is not str:
+                raise SpritesheetError(
+                    "Tags must be strings, got %r." % (tag,),
+                    code="bad_metadata",
+                )
+        self.frame_names = None
+        if frame_names is not None:
+            if type(frame_names) not in (list, tuple):
+                raise SpritesheetError(
+                    "frame_names must be a list, got %r." % (frame_names,),
+                    code="bad_metadata",
+                )
+            if len(frame_names) != cols * rows:
+                raise SpritesheetError(
+                    "frame_names must have one name per frame, got %d for %d frames."
+                    % (len(frame_names), cols * rows),
+                    code="bad_metadata",
+                )
+            self.frame_names = [str(n) for n in frame_names]
+        self.frame_tags = None
+        if frame_tags is not None:
+            if type(frame_tags) not in (list, tuple):
+                raise SpritesheetError(
+                    "frame_tags must be a list, got %r." % (frame_tags,),
+                    code="bad_metadata",
+                )
+            if len(frame_tags) != cols * rows:
+                raise SpritesheetError(
+                    "frame_tags must have one tag per frame, got %d for %d frames."
+                    % (len(frame_tags), cols * rows),
+                    code="bad_metadata",
+                )
+            self.frame_tags = [str(n) if n is not None else "" for n in frame_tags]
+        self.frame_durations = None
+        if frame_durations is not None:
+            if type(frame_durations) not in (list, tuple):
+                raise SpritesheetError(
+                    "frame_durations must be a list, got %r." % (frame_durations,),
+                    code="bad_metadata",
+                )
+            if len(frame_durations) != cols * rows:
+                raise SpritesheetError(
+                    "frame_durations must have one ms value per frame, got %d for %d frames."
+                    % (len(frame_durations), cols * rows),
+                    code="bad_metadata",
+                )
+            self.frame_durations = [
+                _require_positive_int(d, "frame_duration_ms") for d in frame_durations
+            ]
         self._animations = {}
         self._frame_cache = {}
         for name, spec in _normalize_animations(animations).items():
             self.define_animation(
                 name, spec["frames"], spec["fps"],
                 spec["loop"], spec["pingpong"],
+                durations=spec["durations"],
+                duration_ms=spec["duration_ms"],
+                tag=spec["tag"],
+                direction=spec["direction"],
+                repeat=spec["repeat"],
             )
 
     @property
@@ -462,9 +734,13 @@ class Spritesheet:
             )
         return [row * self.cols + col for col in range(self.cols)]
 
-    def define_animation(self, name, frames, fps, loop, pingpong):
+    def define_animation(self, name, frames, fps, loop, pingpong,
+                         durations=None, duration_ms=None, tag=None,
+                         direction="forward", repeat=None):
         spec = _normalize_animations({name: {
             "frames": frames, "fps": fps, "loop": loop, "pingpong": pingpong,
+            "durations": durations, "duration_ms": duration_ms, "tag": tag,
+            "direction": direction, "repeat": repeat,
         }})[name]
         for frame in spec["frames"]:
             if frame < 0 or frame >= self.frame_count:
@@ -476,6 +752,11 @@ class Spritesheet:
         animation = Animation(
             spec["name"], spec["frames"], spec["fps"],
             spec["loop"], spec["pingpong"],
+            durations=spec["durations"],
+            duration_ms=spec["duration_ms"],
+            tag=spec["tag"],
+            direction=spec["direction"],
+            repeat=spec["repeat"],
         )
         self._animations[name] = animation
         return animation
@@ -531,14 +812,12 @@ class Spritesheet:
     def to_dict(self):
         animations = {}
         for name in self.animation_names:
-            animation = self._animations[name]
-            animations[name] = {
-                "frames": list(animation.frames),
-                "fps": animation.fps,
-                "loop": animation.loop,
-                "pingpong": animation.pingpong,
-            }
-        return {
+            animations[name] = self._animations[name].to_dict()
+        out = {
+            "name": self.name,
+            "source_url": self.source_url,
+            "source_kind": self.source_kind,
+            "source_file_name": self.source_file_name,
             "sheetWidth": self.sheet_width,
             "sheetHeight": self.sheet_height,
             "cols": self.cols,
@@ -549,13 +828,238 @@ class Spritesheet:
             "spacing": self.spacing,
             "originX": self.origin_x,
             "originY": self.origin_y,
+            "frameMode": self.frame_mode,
+            "transparentMode": self.transparent_mode,
+            "transparentColor": self.transparent_color,
+            "transparentTolerance": self.transparent_tolerance,
+            "scale": self.scale,
+            "app": self.app,
+            "version": self.version,
+            "image_format": self.image_format,
+            "description": self.description,
+            "tags": list(self.tags),
             "animations": animations,
+        }
+        if self.frame_names is not None:
+            out["frame_names"] = list(self.frame_names)
+        if self.frame_tags is not None:
+            out["frame_tags"] = list(self.frame_tags)
+        if self.frame_durations is not None:
+            out["frame_durations"] = list(self.frame_durations)
+        return out
+
+    @property
+    def metadata(self):
+        return self.to_dict()
+
+    def frame_metadata(self, index):
+        x, y, w, h = self.frame_rect(index)
+        row = index // self.cols
+        col = index % self.cols
+        return {
+            "index": index,
+            "row": row,
+            "col": col,
+            "x": x,
+            "y": y,
+            "width": w,
+            "height": h,
+            "name": self.frame_names[index] if self.frame_names is not None else str(index),
+            "tag": self.frame_tags[index] if self.frame_tags is not None else "",
+            "duration_ms": self.frame_durations[index] if self.frame_durations is not None else None,
+        }
+
+    def animation_metadata(self, name):
+        return self.get_animation(name).metadata()
+
+    @classmethod
+    def from_dict(cls, data, image=None, url=None, data_url=None, blob=None):
+        _require_dict(data, "spritesheet metadata")
+        _validate_no_unknown(
+            data,
+            ("name", "source_url", "source_kind", "source_file_name",
+             "sheetWidth", "sheetHeight", "cols", "rows", "frameWidth",
+             "frameHeight", "margin", "spacing", "originX", "originY",
+             "frameMode", "transparentMode", "transparentColor",
+             "transparentTolerance", "scale", "app", "version",
+             "image_format", "description", "tags", "animations",
+             "frame_names", "frame_tags", "frame_durations"),
+            "spritesheet metadata",
+        )
+        for key in ("cols", "rows", "frameWidth", "frameHeight", "margin",
+                    "spacing", "originX", "originY", "animations"):
+            if key not in data:
+                raise SpritesheetError(
+                    "Spritesheet metadata is missing %r." % (key,),
+                    code="bad_metadata",
+                )
+        # from_dict is sync metadata only when image is already loaded.
+        # For URL/blob loading, use from_url/from_blob/from_data_url with
+        # the same dict keys. This keeps one metadata shape.
+        if image is None:
+            raise SpritesheetError(
+                "from_dict needs a loaded image. Use from_url, from_blob, or from_data_url with the same metadata dict.",
+                code="bad_metadata",
+            )
+        sheet_w = data.get("sheetWidth")
+        sheet_h = data.get("sheetHeight")
+        if sheet_w is not None:
+            sheet_w = _require_positive_int(sheet_w, "sheetWidth")
+        if sheet_h is not None:
+            sheet_h = _require_positive_int(sheet_h, "sheetHeight")
+        return cls(
+            image,
+            sheet_width=sheet_w if sheet_w is not None else image.naturalWidth,
+            sheet_height=sheet_h if sheet_h is not None else image.naturalHeight,
+            cols=data["cols"], rows=data["rows"],
+            frame_width=data["frameWidth"], frame_height=data["frameHeight"],
+            margin=data["margin"], spacing=data["spacing"],
+            origin_x=data["originX"], origin_y=data["originY"],
+            animations=data["animations"],
+            transparent_color=data.get("transparentColor"),
+            transparent_tolerance=data.get("transparentTolerance", 0),
+            name=data.get("name"), source_url=data.get("source_url"),
+            source_kind=data.get("source_kind"),
+            source_file_name=data.get("source_file_name"),
+            frame_mode=data.get("frameMode"),
+            transparent_mode=data.get("transparentMode"),
+            scale=data.get("scale"),
+            frame_names=data.get("frame_names"),
+            frame_tags=data.get("frame_tags"),
+            frame_durations=data.get("frame_durations"),
+            app=data.get("app"), version=data.get("version"),
+            image_format=data.get("image_format"),
+            description=data.get("description"), tags=data.get("tags"),
+        )
+
+    @classmethod
+    def from_json(cls, text):
+        if type(text) is not str or text.strip() == "":
+            raise SpritesheetError(
+                "from_json needs a non empty JSON string.",
+                code="bad_metadata",
+            )
+        try:
+            import json as _json
+            data = _json.loads(text)
+        except Exception as exc:
+            raise SpritesheetError(
+                "Could not parse spritesheet JSON. %s" % (exc,),
+                code="bad_metadata",
+            )
+        _require_dict(data, "spritesheet JSON")
+        # Aseprite: {"meta": {...}, "frames": [...]}
+        if "meta" in data and "frames" in data:
+            return cls._parse_aseprite_json(data)
+        # TexturePacker: {"frames": {"name": {"frame": {...}}}, "meta": {...}}
+        if type(data.get("frames")) is dict and "frame" in str(list(data["frames"].values())[0]) if data.get("frames") else False:
+            return cls._parse_texturepacker_json(data)
+        # Piskel: {"piskel": {...}}
+        if "piskel" in data:
+            return cls._parse_piskel_json(data)
+        # Generic SCS: {"cols": ..., "animations": ...}
+        if "cols" in data and "animations" in data:
+            return data
+        raise SpritesheetError(
+            "Unknown spritesheet JSON. Expected SCS, Aseprite, TexturePacker, or Piskel format.",
+            code="bad_metadata",
+        )
+
+    @classmethod
+    def _parse_aseprite_json(cls, data):
+        meta = data.get("meta") or {}
+        frames = data.get("frames") or []
+        if type(frames) is dict:
+            frames = list(frames.values())
+        if len(frames) == 0:
+            raise SpritesheetError("Aseprite JSON has no frames.", code="bad_metadata")
+        # Aseprite frames: each has frame {x,y,w,h}, duration, filename
+        frame_names = []
+        frame_durations = []
+        rects = []
+        for f in frames:
+            fr = f.get("frame") or {}
+            frame_names.append(str(f.get("filename") or len(frame_names)))
+            frame_durations.append(_require_positive_int(f.get("duration", 100), "Aseprite frame duration"))
+            rects.append((fr.get("x", 0), fr.get("y", 0), fr.get("w", 0), fr.get("h", 0)))
+        # Aseprite frameTags become animations
+        animations = {}
+        tags = meta.get("frameTags") or []
+        if len(tags) == 0:
+            animations["default"] = {
+                "frames": list(range(len(frames))),
+                "fps": 12, "loop": True, "pingpong": False,
+                "durations": frame_durations,
+            }
+        else:
+            for tag in tags:
+                frm = tag.get("from", 0)
+                to = tag.get("to", len(frames) - 1)
+                direction = str(tag.get("direction", "forward")).lower()
+                animations[str(tag.get("name") or "default")] = {
+                    "frames": list(range(frm, to + 1)),
+                    "fps": 12, "loop": True,
+                    "pingpong": direction == "pingpong",
+                    "direction": direction if direction in ("forward", "reverse", "pingpong") else "forward",
+                    "durations": frame_durations[frm:to + 1],
+                    "tag": str(tag.get("name") or ""),
+                }
+        size = meta.get("size") or {}
+        return {
+            "name": str(meta.get("image") or ""),
+            "app": str(meta.get("app") or "Aseprite"),
+            "version": str(meta.get("version") or ""),
+            "image_format": str(meta.get("format") or "png"),
+            "sheetWidth": size.get("w"), "sheetHeight": size.get("h"),
+            "frame_names": frame_names,
+            "frame_durations": frame_durations,
+            "animations": animations,
+            "_aseprite_rects": rects,
+            "_aseprite_meta": meta,
+        }
+
+    @classmethod
+    def _parse_texturepacker_json(cls, data):
+        frames = data.get("frames") or {}
+        meta = data.get("meta") or {}
+        names = list(frames.keys())
+        if len(names) == 0:
+            raise SpritesheetError("TexturePacker JSON has no frames.", code="bad_metadata")
+        animations = {"default": {"frames": list(range(len(names))), "fps": 12, "loop": True, "pingpong": False}}
+        return {
+            "name": str(meta.get("image") or ""),
+            "app": str(meta.get("app") or "TexturePacker"),
+            "version": str(meta.get("version") or ""),
+            "image_format": str(meta.get("format") or "png"),
+            "frame_names": names,
+            "animations": animations,
+            "_texturepacker_frames": frames,
+            "_texturepacker_meta": meta,
+        }
+
+    @classmethod
+    def _parse_piskel_json(cls, data):
+        piskel = data.get("piskel") or {}
+        return {
+            "name": str(piskel.get("name") or ""),
+            "description": str(piskel.get("description") or ""),
+            "app": "Piskel",
+            "version": str(piskel.get("version") or ""),
+            "fps": piskel.get("fps"),
+            "animations": {"default": {"frames": [], "fps": 12, "loop": True, "pingpong": False}},
+            "_piskel": piskel,
         }
 
     @classmethod
     async def _from_image(cls, image, cols, rows, frame_width, frame_height,
                           margin, spacing, origin_x, origin_y, animations,
-                          transparent_color, transparent_tolerance):
+                          transparent_color, transparent_tolerance,
+                          name=None, source_url=None, source_kind=None,
+                          source_file_name=None, frame_mode=None,
+                          transparent_mode=None, scale=None,
+                          frame_names=None, frame_tags=None,
+                          frame_durations=None, app=None, version=None,
+                          image_format=None, description=None, tags=None):
         width, height = _image_size(image)
         sheet = cls(
             image, sheet_width=width, sheet_height=height,
@@ -564,6 +1068,12 @@ class Spritesheet:
             origin_x=origin_x, origin_y=origin_y, animations=animations,
             transparent_color=transparent_color,
             transparent_tolerance=transparent_tolerance,
+            name=name, source_url=source_url, source_kind=source_kind,
+            source_file_name=source_file_name, frame_mode=frame_mode,
+            transparent_mode=transparent_mode, scale=scale,
+            frame_names=frame_names, frame_tags=frame_tags,
+            frame_durations=frame_durations, app=app, version=version,
+            image_format=image_format, description=description, tags=tags,
         )
         # Eager slicing: build the metadata object AND slice every
         # frame now. Lazy slicing hid the real failure: the image
@@ -771,7 +1281,19 @@ def draw_sprite(sprite, center_x, center_y, width, height):
         )
     _require_positive_int(int(width), "width")
     _require_positive_int(int(height), "height")
-    drawImage(sprite.current_frame_data_url, center_x, center_y, width, height)
+    drawImage(sprite.current_frame_data_url, center_x, center_y, width, height, align="center")
+
+
+def draw_sprite_left_top(sprite, left, top, width, height):
+    """Draw a Sprite when the caller has left, top, not center."""
+    if not isinstance(sprite, Sprite):
+        raise SpritesheetError(
+            "draw_sprite_left_top needs a Sprite, got %r." % (sprite,),
+            code="bad_metadata",
+        )
+    _require_positive_int(int(width), "width")
+    _require_positive_int(int(height), "height")
+    drawImage(sprite.current_frame_data_url, left, top, width, height, align="left-top")
 
 
 def draw_frame(sheet, index, center_x, center_y, width, height, highlight=False):
@@ -783,7 +1305,7 @@ def draw_frame(sheet, index, center_x, center_y, width, height, highlight=False)
         )
     _require_positive_int(int(width), "width")
     _require_positive_int(int(height), "height")
-    drawImage(sheet.frame_data_url(index), center_x, center_y, width, height)
+    drawImage(sheet.frame_data_url(index), center_x, center_y, width, height, align="center")
     if highlight:
         drawRect(center_x, center_y, width + 4, height + 4,
                  fill=None, border=rgb(255, 215, 94), borderWidth=3)
