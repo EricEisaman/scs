@@ -221,11 +221,11 @@ async def _load_image(src, cross_origin):
             code="load_failed",
         ))
 
-    # One binding: Brython bind, same as the file input in the app.
-    # No onload assignment, no addEventListener, no second path.
+    # mlp.py works with bind + setAttribute. img.src = never fires load
+    # here, same as file_loader.py. One path: bind + setAttribute.
     img.bind("load", _on_load)
     img.bind("error", _on_error)
-    img.src = src
+    img.setAttribute("src", src)
     image = await fut
     if image is None:
         raise SpritesheetError(
