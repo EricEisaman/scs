@@ -1,15 +1,14 @@
-"""SCS extension: spritesheet.
+"""SCS extension: spritesheet. Strict, no fallbacks.
 
 Load a PNG spritesheet exported from Piskel and slice it into frames.
+Frames are row by row, left to right, top to bottom. Every piece of
+metadata is required. If a value is missing, wrong, or does not fit
+the sheet, the call raises SpritesheetError and loads nothing.
 
-Piskel exports one PNG. Frames are laid out row by row, left to right,
-top to bottom. Every piece of metadata is required. There are no
-defaults and no fallbacks. If a value is missing, wrong, or does not
-fit the sheet, the call raises SpritesheetError and loads nothing.
-
-This module is Model only. It never imports scs and never draws to the
-SCS canvas. It uses one offscreen canvas per frame, only to slice pixels
-out of the loaded sheet.
+Model plus View. The Model never draws. The View helpers at the bottom
+use the 2D CMU Graphics API only: drawImage, drawRect, drawLabel.
+The app draws every visible component with those helpers inside the
+1050 by 700 app bounds. No DOM panel is used for the lab.
 
 Use it with browser.aio from the app:
 
@@ -29,22 +28,17 @@ Use it with browser.aio from the app:
         )
         app.sprite = spritesheet_ext.Sprite(app.sheet, "down", 50)
 
-    def onAppStart(app):
-        aio.run(load_sheet(app))
-
-    def onStep(app):
-        app.sprite.advance(1)
-
     def redrawAll(app):
-        drawImage(app.sprite.current_frame_data_url, 200, 200, 96, 96)
+        spritesheet_ext.draw_sprite(app.sprite, 200, 200, 96, 96)
 
-There are no timeouts and no polling. Image loading is driven by the
+There are no timeouts and no polling. Image loading is driven by
 browser load and error events. Animation timing is driven by the app
 calling Sprite.advance from onStep. The app owns animation selection.
 This module never switches animations on its own.
 """
 
 from browser import window
+from scs import drawImage, drawRect, drawLabel, rgb
 
 WINDOW = window
 DOCUMENT = WINDOW.document
@@ -119,15 +113,15 @@ def _parse_color(value, name):
             code="bad_metadata",
         )
     if isinstance(value, (list, tuple)) and len(value) == 3:
-        rgb = tuple(_require_int(v, name) for v in value)
-        for channel in rgb:
+        parsed = tuple(_require_int(v, name) for v in value)
+        for channel in parsed:
             if channel < 0 or channel > 255:
                 raise SpritesheetError(
                     "Color channel for %s must be 0 to 255, got %r."
                     % (name, value),
                     code="bad_metadata",
                 )
-        return rgb
+        return parsed
     raise SpritesheetError(
         "Color for %s must be None, (r, g, b), or #rrggbb, got %r."
         % (name, value),
@@ -598,12 +592,7 @@ async def load_spritesheet(url, cols, rows, frame_width, frame_height,
 
 
 class Sprite:
-    """Playable state for one sheet. No drawing happens here.
-
-    The app owns position, movement, and animation selection. This object
-    owns only which frame of the selected animation is current. Call
-    advance from onStep. This object never switches animations.
-    """
+    """Playable state for one sheet. The app owns selection and movement."""
 
     def __init__(self, sheet, animation_name, steps_per_second):
         if not isinstance(sheet, Spritesheet):
@@ -691,3 +680,40 @@ class Sprite:
     @property
     def current_frame_data_url(self):
         return self.sheet.frame_data_url(self.current_frame_index)
+
+
+# View helpers. These are the extension components that draw. They use
+# the 2D CMU Graphics API only, and they draw inside the app bounds.
+# The app calls these from redrawAll. No DOM is used for drawing.
+
+def draw_sprite(sprite, center_x, center_y, width, height):
+    """Draw the current frame of a Sprite with drawImage."""
+    if not isinstance(sprite, Sprite):
+        raise SpritesheetError(
+            "draw_sprite needs a Sprite, got %r." % (sprite,),
+            code="bad_metadata",
+        )
+    _require_positive_int(int(width), "width")
+    _require_positive_int(int(height), "height")
+    drawImage(sprite.current_frame_data_url, center_x, center_y, width, height)
+
+
+def draw_frame(sheet, index, center_x, center_y, width, height, highlight=False):
+    """Draw one sheet frame with drawImage, plus a border when highlighted."""
+    if not isinstance(sheet, Spritesheet):
+        raise SpritesheetError(
+            "draw_frame needs a Spritesheet, got %r." % (sheet,),
+            code="bad_metadata",
+        )
+    _require_positive_int(int(width), "width")
+    _require_positive_int(int(height), "height")
+    drawImage(sheet.frame_data_url(index), center_x, center_y, width, height)
+    if highlight:
+        drawRect(center_x, center_y, width + 4, height + 4,
+                 fill=None, border=rgb(255, 215, 94), borderWidth=3)
+
+
+def draw_frame_label(sheet, index, center_x, center_y):
+    """Draw a small frame number label under a frame with drawLabel."""
+    _require_int(index, "index")
+    drawLabel(str(index), center_x, center_y, fill="white", size=11, bold=True)
