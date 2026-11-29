@@ -937,6 +937,17 @@ def _handle_lab_key(app, key):
 
 
 def onAppStart(app):
+    def _debug(msg):
+        try:
+            window.console.log(msg)
+            return
+        except Exception:
+            pass
+        try:
+            print(msg)
+        except Exception:
+            pass
+    _debug("[sprites] onAppStart enter " + EXAMPLE_URL)
     app.width = APP_WIDTH
     app.height = APP_HEIGHT
     app.background = rgb(18, 22, 28)
@@ -982,27 +993,13 @@ def onAppStart(app):
             app.labStatus = "No file picked."
 
     file_input.bind("change", _on_file_change)
-    app.labStatus = "onAppStart enter"
-    try:
-        window.console.log("[sprites] onAppStart enter " + EXAMPLE_URL)
-    except Exception:
-        pass
-    print("[sprites] onAppStart enter " + EXAMPLE_URL)
     try:
         aio.run(_load_example(app, reset_lab=False))
     except Exception as exc:
         app.labErrors = ["onAppStart aio.run failed: " + str(exc)]
         app.labStatus = "onAppStart aio.run failed"
-        try:
-            window.console.log("[sprites] onAppStart aio.run failed: " + str(exc))
-        except Exception:
-            pass
-        print("[sprites] onAppStart aio.run failed: " + str(exc))
-    try:
-        window.console.log("[sprites] onAppStart done sheet=" + str(app.sheet is not None) + " loading=" + str(app.loading) + " errors=" + str(app.labErrors))
-    except Exception:
-        pass
-    print("[sprites] onAppStart done sheet=" + str(app.sheet is not None) + " loading=" + str(app.loading) + " errors=" + str(app.labErrors))
+        _debug("[sprites] onAppStart aio.run failed: " + str(exc))
+    _debug("[sprites] onAppStart done sheet=" + str(app.sheet is not None) + " loading=" + str(app.loading) + " errors=" + str(app.labErrors))
 
 
 def onKeyHold(app, keys):
