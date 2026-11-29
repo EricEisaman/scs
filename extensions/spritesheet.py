@@ -252,10 +252,16 @@ def _cross_origin_for_url(url):
             page_origin = str(WINDOW.location.origin)
         except Exception:
             page_origin = ""
-        # origin is scheme + host + port, up to third slash
+        # Only set anonymous when different origin is proven.
+        # If origin is unknown, do not guess anonymous. No
+        # crossOrigin is the single rule. A cross-origin image
+        # without it still loads, slicing then raises a clear
+        # tainted error instead of a silent CORS reject.
+        if page_origin == "":
+            return None
         rest = url.split("://", 1)[1]
         url_origin = url.split("://", 1)[0] + "://" + rest.split("/", 1)[0]
-        if page_origin != "" and url_origin == page_origin:
+        if url_origin == page_origin:
             return None
         return "anonymous"
     return None

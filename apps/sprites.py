@@ -453,8 +453,13 @@ async def _load_example(app, reset_lab=True):
         app.labErrors = [str(exc) + " Tried: " + example_url]
         _clear_sheet(app, "Example failed to load.")
         return
-    _install_sheet(app, sheet, values["scale"],
-                    "Example loaded. %sx%s from %s" % (sheet_w, sheet_h, example_url))
+    try:
+        _install_sheet(app, sheet, values["scale"],
+                        "Example loaded. %sx%s from %s" % (sheet_w, sheet_h, example_url))
+    except Exception as exc:
+        app.labErrors = [str(exc)]
+        _clear_sheet(app, "Example failed to install.")
+        return
 
 
 async def _apply_lab(app):
@@ -508,7 +513,12 @@ async def _apply_lab(app):
         app.labErrors = [str(exc)]
         _clear_sheet(app, "Sheet failed to load.")
         return
-    _install_sheet(app, sheet, values["scale"], "Sheet loaded.")
+    try:
+        _install_sheet(app, sheet, values["scale"], "Sheet loaded.")
+    except Exception as exc:
+        app.labErrors = [str(exc)]
+        _clear_sheet(app, "Sheet failed to install.")
+        return
 
 
 def _select_animation(app, name, position):
@@ -779,13 +789,13 @@ def _handle_lab_click(app, x, y):
     bottom = _lab_bottom_rects()
     if _point_in(x, y, bottom["apply"]):
         app.focusedField = None
-        aio.run(_apply_lab(app))
+        aio.ensure_future(_apply_lab(app))
         return
     if _point_in(x, y, bottom["example"]):
         app.focusedField = None
         app.sourceKind = "example"
         app.sourceFile = None
-        aio.run(_load_example(app, reset_lab=True))
+        aio.ensure_future(_load_example(app, reset_lab=True))
         return
     if _point_in(x, y, bottom["pick"]):
         app.focusedField = None
@@ -967,12 +977,23 @@ def onAppStart(app):
             app.sourceKind = "file"
             app.sourceFile = picked
             app.labStatus = "Picked: " + picked.name + ". Loading."
-            aio.run(_apply_lab(app))
+            try:
+                aio.ensure_future(_apply_lab(app))
+            except Exception as exc:
+                app.labErrors = ["Could not schedule file load: " + str(exc)]
+                app.labStatus = "File load was not scheduled." 
         else:
             app.labStatus = "No file picked."
 
     file_input.bind("change", _on_file_change)
-    aio.run(_load_example(app, reset_lab=False))
+    print("[sprites] onAppStart enter, scheduling example load: " + EXAMPLE_URL)
+    try:
+        aio.ensure_future(_load_example(app, reset_lab=False))
+    except Exception as exc:
+        app.labErrors = ["Could not schedule example load: " + str(exc)]
+        app.labStatus = "Example load was not scheduled."
+        print("[sprites] onAppStart schedule failed: " + str(exc))
+    print("[sprites] onAppStart scheduled, loading=" + str(app.loading))
 
 
 def onKeyHold(app, keys):
