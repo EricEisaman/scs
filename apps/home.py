@@ -48,7 +48,7 @@ APPS = [
      "app": "spatial_audio"},   
     {"id": "tic_tac_toe", "label": "Tic Tac Toe",
      "description": "Yo yo, Tic Tac Toe!",
-     "app": "spatial_audio"},
+     "app": "tic_tac_toe"},
 ]
 
 THEME_CONFIG = {
