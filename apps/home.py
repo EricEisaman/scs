@@ -45,6 +45,9 @@ APPS = [
      "app": "pacman"},
     {"id": "spatial_audio", "label": "Spatial Audio",
      "description": "3D Spatial Audio",
+     "app": "spatial_audio"},   
+    {"id": "tic_tac_toe", "label": "Tic Tac Toe",
+     "description": "Yo yo, Tic Tac Toe!",
      "app": "spatial_audio"},
 ]
 
