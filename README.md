@@ -1,4 +1,4 @@
-[SCS : Scientific Computing System](scs.jpg)
+![SCS : Scientific Computing System](scs.jpg)
 
 # SCS : Scientific Computing System
 
