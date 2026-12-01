@@ -1,9 +1,131 @@
 ---
-name: scs-spritesheet-debugging
-description: Debug SCS Brython apps in a codespace with one grep at a time. Use when a SCS app shows no sheet loaded, no image loaded, or an async load never completes. Covers SCS entrypoint flow, the one working image load pattern, and the one grep at a time protocol.
+name: scs-agent-guide
+description: Work on SCS Brython apps in a GitHub Codespace with one grep at a time. Use when building or debugging an SCS app, feature, extension, or bug. Covers Codespace gate, step by step protocol, extensions discovery, 1050x700 app shape, proc_audio, entrypoint flow, image load pattern, and spritesheet metadata.
 ---
 
-# SCS spritesheet debugging
+# SCS Agent Guide
+
+## Codespace gate, mandatory first step
+
+Ask this before any code, grep, diagnosis, or file delivery, at the start of every SCS task. Do not assume Codespace from terminal output, pasted logs, or prior turns. Ask explicitly.
+
+First message:
+
+> Are you working in a GitHub Codespace? Reply yes or no.
+
+If the user says no, still follow the core SCS laws in this skill: no timeouts, no fakes, no fallbacks, 1050x700, main() entrypoint, and proc_audio suggestion. The strict one instruction at a time Codespace workflow below applies only when the user says yes.
+
+If the user says yes, do not proceed until you have asked the next question and the user has answered it.
+
+Second message, Codespace only:
+
+> Describe the app, feature, extension, or bug you want to work on in one message. Name the app file if you have one, what it should do, and what is broken or missing.
+
+Do not start discovery, do not give a grep, and do not suggest a fix until the user has answered both questions.
+
+## Codespace workflow, strict
+
+When the user is in a Codespace, follow this workflow for the whole task. Do not skip steps.
+
+1. One instruction at a time. Give exactly one instruction per turn. Wait for the user to paste the result before giving the next instruction.
+2. Every instruction must be a paste-ready command block. Never describe an edit or a discovery step in prose only. Always give a specific `grep`, `sed`, `python`, `curl`, or other terminal command the user can paste.
+3. No second command in prose, in a code block, or as an alternative. No file delivery until the user has pasted results and you state what you learned.
+4. Do not ask for a file, a screenshot, or a second log while a grep is outstanding.
+5. Do not narrate tool names or search mechanics. State the finding, then the next single command.
+6. After an edit command, the next instruction must be a verification command, for example `git --no-pager status --short` or a `grep -n` check for the changed line. Do not deliver until verification passes.
+7. Keep responses lean and focused. Address only the stated issue. Do not add filler, AI verbiage, or unrelated refactors.
+
+Command shapes to use:
+
+- Discovery: `grep -rn "pattern" --include="*.py" .`
+- Small edit: `sed -i` with an exact pattern
+- Larger edit: `python3 << 'PY'` heredoc that reads a file, replaces an exact block, and writes it back
+- Fetch check: `curl -s -o /dev/null -w "%{http_code}" <url>`
+- Verification: `git --no-pager status --short` and `grep -n "expected text" <file>`
+
+## Discovery, extensions folder first
+
+Never assume the extension list from memory. Discover it fresh in every Codespace task with grep, one command at a time.
+
+1. First discovery command, from repo root:
+   `ls -1 extensions/`
+2. After the user pastes that list, next discovery command:
+   `grep -rn "^def \|^class " extensions/*.py`
+3. Only after those results, suggest an existing extension to reuse, or propose a new extension. If you propose a new extension, name the existing extension it extends from and name the file it will live in.
+4. Before suggesting any audio work, grep for proc_audio first. See Audio section below.
+5. Before suggesting any spritesheet work, grep for the current spritesheet extension and for `setAttribute.*src` versus `.src =`. See Image load law below.
+
+## App shape, always 1050x700 and main()
+
+For any created app, always suggest 1050x700 dimensions. Do not suggest another size unless the user explicitly asks for a different size.
+
+Every app must use this entrypoint shape:
+
+```python
+def main():
+    runApp(1050, 700)
+
+main()
+```
+
+Rules:
+
+- `def main(): runApp(1050, 700)` plus a `main()` call at the bottom.
+- `onAppStart(app)` sets all state, then calls `aio.run` for the auto load if a load is needed.
+- `redrawAll` draws only from `app` state. No DOM panel. Lab controls are drawn in canvas.
+- Animations change only on user key or click. No autoswitch.
+- No timeouts. Only event driven: load event, key, mouse, step.
+- No fakes, no placeholders, no synthetic pixels.
+- No fallbacks. One URL, one bind, one schedule path, one slicing path. An error sets a visible error on canvas and stops. It never tries a second URL, a second bind, or a second loader.
+- No skibbidy. Lean, focused, no filler, no AI verbiage.
+- No emdashes. Use commas, colons, and periods.
+
+## Audio, proc_audio first
+
+After the user describes the app, decide if sound would provide a meaningful positive user experience. Examples: game feedback, collisions, pickups, UI clicks, win or lose cues, ambient music for a game or lab, audio feedback for a training app.
+
+If yes, always suggest one of these two options before suggesting any other audio path:
+
+1. Augment the app with the existing `proc_audio` extension.
+2. Build a new extension that extends from the `proc_audio` extension.
+
+Do not build a second audio system, do not copy proc_audio code into the app, and do not use a raw audio path alongside proc_audio. One audio path only.
+
+Suggested wording in Codespace mode:
+
+> Sound would help here for [specific reason]. I suggest we augment this app with the proc_audio extension, or build a new extension that extends from proc_audio. Want to do that?
+
+Then give one grep to confirm proc_audio exists and what it provides, for example `grep -n "^def \|^class " extensions/proc_audio.py`, and wait for the pasted result.
+
+If sound would not help, say so in one sentence and move on. Do not force audio.
+
+## No timeouts, event driven only
+
+Never add timeouts to code. Code must always be event driven.
+
+Forbidden:
+
+- `window.setTimeout`, `window.setInterval` used as a timeout
+- `time.sleep`, `aio.sleep` used as a timeout or a wait and retry
+- Polling loops, retry loops with sleep, debounce with sleep
+- Any wait then try a second path
+
+Allowed drivers only:
+
+- `aio.run(coro)` as the single driver for a load
+- Load event, key event, mouse event, `onStep`, `onAppStart`
+- A visible error on canvas on failure, then stop
+
+## No fakes, no fallbacks
+
+Prohibited from ever coding fakes or fallbacks:
+
+- Placeholder pixels, synthetic pixels, synthetic data, dummy sound, dummy frames
+- Second URL, second loader, second bind, second slicing path
+- Silent `except: pass`, silent default that hides a real error
+- Guessed grid, guessed frame size, guessed asset size to fit a wrong file
+
+On error, set a visible error on canvas naming the source and the stage, then stop. Do not try another path.
 
 ## Debugging protocol, strict
 
@@ -79,19 +201,6 @@ Run these from the repo root, one at a time when the one grep protocol is in for
 
 The last grep is the check. The only `setAttribute("src", ...)` for an image load should be the working one. Any remaining `img.src =` or `image.src =` is a bug, not a style choice.
 
-## App shape
-
-- 1050 by 700 SCS app.
-- `def main(): runApp(1050, 700)` plus a `main()` call at the bottom.
-- `onAppStart(app)` sets all state, then calls `aio.run` for the auto load.
-- `redrawAll` draws only from `app` state. No DOM panel. Lab controls are drawn in canvas.
-- Animations change only on user key or click. No autoswitch.
-- No timeouts. Only event driven: load event, key, mouse, step.
-- No fakes, no placeholders, no synthetic pixels.
-- No fallbacks. One URL, one bind, one schedule path, one slicing path. An error sets a visible error on canvas and stops. It never tries a second URL, a second bind, or a second loader.
-- No skibbidy. Lean, focused, no filler, no AI verbiage.
-- No emdashes. Use commas, colons, and periods.
-
 ## Failure reading
 
 - `No sheet loaded` with an empty error line means the load coroutine never ran or never resolved. Check the schedule driver first, then the `setAttribute` line.
@@ -117,7 +226,6 @@ The last grep is the check. The only `setAttribute("src", ...)` for an image loa
 - `metrics_log` in `robot_training.py` is NOT the debug log. It is a metrics overlay for per step metrics. Do not use it for debug.
 - `onAppStart` debug: define local `_debug` helper at top of `onAppStart`, call `_debug("[sprites] onAppStart enter ...")` first, then `_debug("[sprites] onAppStart done ...")` after `aio.run`. One call equals one line in console.
 - Canvas `labStatus` and `labErrors` are user facing status, not debug log. Keep them, but do not draw debug log lines with `drawLabel`.
-
 
 ## Delivery rule, only latest, only changed
 
