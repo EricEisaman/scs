@@ -12,7 +12,7 @@ picker. Every visible control lives inside 1050 by 700.
 
 Control rules:
 - Animation never switches on its own. Movement never changes it.
-- Pick an animation with keys 1 to 4 when the lab is closed, or by
+- Pick an animation with keys 1 to 9 when the lab is closed, or by
   clicking a chip or a preview frame in the lab Playback tab.
 - Move with WASD or arrow keys, or by clicking the ground. Clicking
   sets a move target. It does not change the animation.
@@ -37,7 +37,7 @@ DOCUMENT = WINDOW.document
 
 APP_WIDTH = 1050
 APP_HEIGHT = 700
-EXAMPLE_URL = "apps/assets/spritesheet-example.png"
+EXAMPLE_URL = "apps/assets/character-anims.png"
 # Single canonical URL. Relative, same-origin, no crossOrigin.
 # The app is exec'd text, it has no file base, so this resolves
 # against the page URL. Sandbox and ?app= are the same page
@@ -47,17 +47,18 @@ EXAMPLE_GRID = {
     "cols": "4", "rows": "4", "frameMode": "auto",
     "frameW": "", "frameH": "", "margin": "0", "spacing": "0",
     "originX": "0", "originY": "0", "transparentMode": "none",
-    "transparentHex": "#ffffff", "tolerance": "0", "scale": "4",
+    "transparentHex": "#ffffff", "tolerance": "0", "scale": "0.5",
+    "idleAnimation": "",
 }
 
 EXAMPLE_ANIMS = [
-    {"name": "down", "frames": "0, 1, 2, 3", "fps": "8",
+    {"name": "walk_down", "frames": "0-3", "fps": "8",
      "loop": True, "pingpong": False},
-    {"name": "up", "frames": "4, 5, 6, 7", "fps": "8",
+    {"name": "walk_up", "frames": "4-7", "fps": "8",
      "loop": True, "pingpong": False},
-    {"name": "left", "frames": "8, 9, 10, 11", "fps": "8",
+    {"name": "walk_left", "frames": "8-11", "fps": "8",
      "loop": True, "pingpong": False},
-    {"name": "right", "frames": "12, 13, 14, 15", "fps": "8",
+    {"name": "walk_right", "frames": "12-15", "fps": "8",
      "loop": True, "pingpong": False},
 ]
 
@@ -84,7 +85,7 @@ GRID_ORDER = [
     ("cols", "Cols", "Columns in the sheet."),
     ("rows", "Rows", "Rows in the sheet."),
     ("frameMode", "Frame size mode", "Click to cycle Auto or Explicit."),
-    ("scale", "Scale", "Display only. 1 to 12."),
+    ("scale", "Scale", "Display only. 0.1 to 12."),
     ("frameW", "Frame W", "Explicit only."),
     ("frameH", "Frame H", "Explicit only."),
     ("margin", "Margin", "Outer margin, all sides."),
@@ -94,6 +95,7 @@ GRID_ORDER = [
     ("transparentMode", "Transparent", "Click to cycle."),
     ("transparentHex", "Custom hex", "Custom only, like #ffffff."),
     ("tolerance", "Tolerance", "0 is exact match."),
+    ("idleAnimation", "Idle anim", "Empty = first frame of current. Or name like idle, idle_down."),
 ]
 
 TRANSPARENT_MODES = ["none", "white", "black", "custom"]
@@ -202,7 +204,7 @@ def _lab_playback_rects(app):
     rects = {}
     chips = []
     if app.sheet is not None:
-        names = sorted(app.sheet.animation_names)
+        names = list(app.sheet.animation_names)
         for idx, name in enumerate(names):
             x = LAB_X + 20 + idx * 135
             y = LAB_CONTENT_Y + 10
@@ -255,6 +257,17 @@ def _parse_frame_list(raw, name, errors):
         part = part.strip()
         if part == "":
             continue
+        if '-' in part:
+            try:
+                a, b = part.split('-', 1)
+                lo, hi = int(a.strip()), int(b.strip())
+            except ValueError:
+                errors.append('Animation %s frames must be integers like 0, 1, 2, 3 or ranges like 6-11.' % (name,))
+                return []
+            step = 1 if hi >= lo else -1
+            for v in range(lo, hi + step, step):
+                frames.append(v)
+            continue
         try:
             frames.append(int(part))
         except ValueError:
@@ -272,12 +285,21 @@ def _read_lab(app):
     rows = _parse_int_field(fields["rows"], "Rows", errors, 1)
     margin = _parse_int_field(fields["margin"], "Margin", errors, 0)
     spacing = _parse_int_field(fields["spacing"], "Spacing", errors, 0)
-    origin_x = _parse_int_field(fields["originX"], "Origin X", errors, 0)
-    origin_y = _parse_int_field(fields["originY"], "Origin Y", errors, 0)
+    origin_x = _parse_int_field(fields["originX"], "Origin X", errors, -10000)
+    origin_y = _parse_int_field(fields["originY"], "Origin Y", errors, -10000)
     tolerance = _parse_int_field(fields["tolerance"], "Tolerance", errors, 0)
-    scale = _parse_int_field(fields["scale"], "Scale", errors, 1)
-    if scale is not None and scale > 12:
-        errors.append("Scale must be 1 to 12.")
+    scale_text = (fields["scale"] or "").strip()
+    scale = None
+    if scale_text == "":
+        errors.append("Scale is required.")
+    else:
+        try:
+            scale = float(scale_text)
+        except ValueError:
+            errors.append("Scale must be a number.")
+            scale = None
+        if scale is not None and (scale < 0.1 or scale > 12):
+            errors.append("Scale must be 0.1 to 12.")
     frame_mode = fields["frameMode"]
     frame_w = None
     frame_h = None
@@ -321,6 +343,12 @@ def _read_lab(app):
             continue
         seen.add(name)
         frames = _parse_frame_list(row["frames"], name, errors)
+        if cols is not None and rows is not None:
+            max_index = cols * rows - 1
+            for f in frames:
+                if f < 0 or f > max_index:
+                    errors.append('Animation %s frame %d is outside 0 to %d.' % (name, f, max_index))
+                    break
         fps = _parse_int_field(row["fps"], "FPS for " + name, errors, 1)
         if fps is None:
             continue
@@ -335,6 +363,7 @@ def _read_lab(app):
         "origin_x": origin_x, "origin_y": origin_y, "tolerance": tolerance,
         "scale": scale, "frame_mode": frame_mode, "frame_w": frame_w,
         "frame_h": frame_h, "transparent_color": transparent_color,
+        "transparent_mode": "none" if transparent_mode == "none" else "color",
         "animations": animations,
     }, errors
 
@@ -360,20 +389,8 @@ def _resolve_frame_size(app, values, sheet_w, sheet_h, errors):
             "Check cols, rows, margin, spacing, origin." % (sheet_w, sheet_h)
         )
         return None, None
-    if usable_w % cols != 0:
-        errors.append(
-            "Auto frame width is %d / %d, not exact. "
-            "Fix cols, margin, spacing, or origin, or use Explicit."
-            % (usable_w, cols)
-        )
-        return None, None
-    if usable_h % rows != 0:
-        errors.append(
-            "Auto frame height is %d / %d, not exact. "
-            "Fix rows, margin, spacing, or origin, or use Explicit."
-            % (usable_h, rows)
-        )
-        return None, None
+    # Auto allows non-exact division. Use floor so the grid fits
+    # inside the sheet, trailing padding is allowed by the extension.
     frame_w = usable_w // cols
     frame_h = usable_h // rows
     app.labFields["frameW"] = str(frame_w)
@@ -405,7 +422,7 @@ def _clear_sheet(app, message):
 def _install_sheet(app, sheet, scale, label):
     app.sheet = sheet
     app.scale = scale
-    names = sorted(sheet.animation_names)
+    names = list(sheet.animation_names)
     first = names[0]
     app.selectedAnimation = first
     app.sprite = spritesheet_ext.Sprite(sheet, first, app.stepsPerSecond)
@@ -448,6 +465,12 @@ async def _load_example(app, reset_lab=True):
             animations=values["animations"],
             transparent_color=values["transparent_color"],
             transparent_tolerance=values["tolerance"],
+            transparent_mode=values["transparent_mode"],
+            frame_mode=values["frame_mode"],
+            name="spritesheet-example",
+            source_url=example_url,
+            source_kind="example",
+            source_file_name="spritesheet-example.png",
         )
     except Exception as exc:
         app.labErrors = [str(exc) + " Tried: " + example_url]
@@ -497,6 +520,10 @@ async def _apply_lab(app):
                 animations=values["animations"],
                 transparent_color=values["transparent_color"],
                 transparent_tolerance=values["tolerance"],
+                transparent_mode=values["transparent_mode"],
+                frame_mode=values["frame_mode"],
+                name="lab-sheet",
+                source_kind="file",
             )
         else:
             sheet = await spritesheet_ext.Spritesheet.from_url(
@@ -508,6 +535,12 @@ async def _apply_lab(app):
                 animations=values["animations"],
                 transparent_color=values["transparent_color"],
                 transparent_tolerance=values["tolerance"],
+                transparent_mode=values["transparent_mode"],
+                frame_mode=values["frame_mode"],
+                name="lab-sheet",
+                source_url=EXAMPLE_URL,
+                source_kind="lab",
+                source_file_name="spritesheet-example.png",
             )
     except Exception as exc:
         app.labErrors = [str(exc)]
@@ -638,7 +671,10 @@ def _draw_lab_playback(app):
     for pos, frame_index, rect in rects["thumbs"]:
         x, y, w, h = rect
         _draw_box(x, y, w, h, rgb(255, 255, 255), border=rgb(58, 65, 80), border_width=1)
-        spritesheet_ext.draw_frame(app.sheet, frame_index, x + w // 2, y + h // 2, 44, 44)
+        aspect = app.sheet.frame_width / app.sheet.frame_height
+        tw = 44 if aspect >= 1 else int(44 * aspect)
+        th = 44 if aspect <= 1 else int(44 / aspect)
+        spritesheet_ext.draw_frame(app.sheet, frame_index, x + w // 2, y + h // 2, tw, th)
         if pos == app.sprite.current_position:
             _draw_box(x - 2, y - 2, w + 4, h + 4, fill=None,
                       border=rgb(255, 215, 94), border_width=3)
@@ -734,7 +770,7 @@ def _draw_hud(app):
                  active=app.showLab)
     _draw_box(0, 644, APP_WIDTH, 56, rgb(10, 12, 16))
     _draw_label_left(
-        "1-4 pick animation. WASD or arrows move. Click ground to walk there. "
+        "1-9 pick animation. WASD or arrows move. Click ground to walk there. "
         "Space play or pause. X step.",
         16, 672, size=13)
 
@@ -745,7 +781,7 @@ def _draw_help(app):
     drawLabel("How this works", 525, 225, fill="white", size=20, bold=True)
     lines = [
         "Animation never switches on its own.",
-        "Pick it with 1 to 4, or in the Lab Playback tab.",
+        "Pick it with 1 to 9, or in the Lab Playback tab.",
         "Move with WASD, arrows, or by clicking the ground.",
         "Movement never changes the animation.",
         "Space plays or pauses. X steps one frame.",
@@ -768,7 +804,10 @@ def _draw_sheet_preview(app):
     x = 525 - (shown - 1) * 26
     for index in range(shown):
         _draw_box(x - 23, 542, 46, 46, rgb(255, 255, 255))
-        spritesheet_ext.draw_frame(app.sheet, index, x, 565, 44, 44)
+        aspect = app.sheet.frame_width / app.sheet.frame_height
+        pw = 44 if aspect >= 1 else int(44 * aspect)
+        ph = 44 if aspect <= 1 else int(44 / aspect)
+        spritesheet_ext.draw_frame(app.sheet, index, x, 565, pw, ph)
         if app.sprite is not None and index == app.sprite.current_frame_index:
             _draw_box(x - 25, 540, 50, 50, fill=None,
                       border=rgb(255, 220, 90), border_width=3)
@@ -1009,6 +1048,20 @@ def onKeyHold(app, keys):
     app.heldKeys = set(keys)
 
 
+def onKeyRelease(app, key):
+    if app.showLab:
+        return
+    try:
+        # SCS may pass "W" or "w", arrows are "up"/"down"/"left"/"right"
+        k = str(key).lower() if isinstance(key, str) else key
+        app.heldKeys.discard(key)
+        app.heldKeys.discard(k)
+        # Also discard the long form if SCS uses it for arrows
+        if k in ("w", "a", "s", "d"):
+            pass
+    except Exception:
+        pass
+
 def onKeyPress(app, key):
     if app.showLab:
         _handle_lab_key(app, key)
@@ -1035,14 +1088,75 @@ def onKeyPress(app, key):
             next_pos = (app.sprite.current_position + 1) % animation.frame_count
             app.sprite.jump_to_position(next_pos)
             app.lastPreviewFrame = app.sprite.current_frame_index
-    elif key in ("1", "2", "3", "4"):
+    elif key in ("1", "2", "3", "4", "5", "6", "7", "8", "9"):
         if app.sheet is None:
             return
-        names = sorted(app.sheet.animation_names)
+        names = list(app.sheet.animation_names)
         index = int(key) - 1
         if index < len(names):
             _select_animation(app, names[index], 0)
 
+
+
+def _set_walk(app, name):
+    if app.sheet is None or app.sprite is None:
+        return
+    if name not in app.sheet.animation_names:
+        return
+    if app.sprite.animation_name != name:
+        app.sprite.play(name)
+        app.selectedAnimation = name
+        try:
+            app.sprite.jump_to_position(0)
+        except Exception:
+            pass
+        app.labStatus = "Selected animation: " + name
+    if not app.sprite.playing:
+        app.sprite.resume()
+
+def _walk_name_for(dx, dy):
+    if dy < 0:
+        return "walk_up"
+    if dy > 0:
+        return "walk_down"
+    if dx < 0:
+        return "walk_left"
+    if dx > 0:
+        return "walk_right"
+    return None
+
+def _stand(app):
+    if app.sprite is None:
+        return
+    if app.sprite.playing:
+        app.sprite.pause()
+    try:
+        app.sprite.jump_to_position(0)
+    except Exception:
+        pass
+    app.lastPreviewFrame = app.sprite.current_frame_index
+
+def _go_idle(app):
+    if app.sprite is None or app.sheet is None:
+        return
+    idle = ""
+    try:
+        idle = str(app.labFields.get("idleAnimation", "")).strip()
+    except Exception:
+        idle = ""
+    if idle != "" and idle in app.sheet.animation_names:
+        if app.sprite.animation_name != idle:
+            app.sprite.play(idle)
+            app.selectedAnimation = idle
+            try:
+                app.sprite.jump_to_position(0)
+            except Exception:
+                pass
+            app.labStatus = "Idle: " + idle
+        if not app.sprite.playing:
+            app.sprite.resume()
+        return
+    _stand(app)
 
 def onStep(app):
     dx = 0
@@ -1056,6 +1170,7 @@ def onStep(app):
         dy -= 1
     if "down" in held or "s" in held:
         dy += 1
+    was_moving = getattr(app, "_wasMoving", False)
     if dx != 0 or dy != 0:
         app.moveTarget = None
         step = PLAYER_SPEED
@@ -1063,6 +1178,10 @@ def onStep(app):
             step = 3
         app.playerX = _clamp(app.playerX + dx * step, 0, WORLD_WIDTH)
         app.playerY = _clamp(app.playerY + dy * step, 0, WORLD_HEIGHT)
+        name = _walk_name_for(dx, dy)
+        if name is not None:
+            _set_walk(app, name)
+        app._wasMoving = True
     elif app.moveTarget is not None:
         target_x, target_y = app.moveTarget
         diff_x = target_x - app.playerX
@@ -1072,11 +1191,25 @@ def onStep(app):
             app.playerX = target_x
             app.playerY = target_y
             app.moveTarget = None
+            if was_moving:
+                _go_idle(app)
+                app._wasMoving = False
         else:
             app.playerX += diff_x / dist * PLAYER_SPEED
             app.playerY += diff_y / dist * PLAYER_SPEED
+            if abs(diff_y) > abs(diff_x):
+                name = _walk_name_for(0, diff_y)
+            else:
+                name = _walk_name_for(diff_x, 0)
+            if name is not None:
+                _set_walk(app, name)
+            app._wasMoving = True
+    else:
+        if was_moving:
+            _go_idle(app)
+            app._wasMoving = False
     app.cameraX = _clamp(app.playerX - APP_WIDTH // 2, 0, WORLD_WIDTH - APP_WIDTH)
-    app.cameraY = _clamp(app.playerY - APP_HEIGHT // 2, 0, WORLD_HEIGHT - APP_HEIGHT)
+    app.cameraY = _clamp(app.playerY - APP_HEIGHT // 2, -56, WORLD_HEIGHT - 644)
     if app.sprite is not None and app.sprite.playing:
         app.sprite.advance(1)
         if app.sprite.current_frame_index != app.lastPreviewFrame:

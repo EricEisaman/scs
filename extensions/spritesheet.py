@@ -164,7 +164,7 @@ def _parse_color(value, name):
         text = value.strip()
         if text.lower() == "transparent":
             return (0, 0, 0, 0)
-        if len(text) == 9 and text.startswith("#"):
+        if text.startswith("#") and len(text) in (7, 9):
             try:
                 if len(text) == 9:
                     return (
@@ -580,11 +580,12 @@ class Spritesheet:
             origin_y + margin + rows * frame_height
             + (rows - 1) * spacing + margin
         )
-        if needed_width != sheet_width or needed_height != sheet_height:
+        if needed_width > sheet_width or needed_height > sheet_height:
             raise SpritesheetError(
-                "Grid needs exactly %dx%d but the sheet is %dx%d. "
+                "Grid needs %dx%d but the sheet is only %dx%d. "
                 "Check cols, rows, frameWidth, frameHeight, margin, spacing, "
-                "originX, and originY. Nothing is guessed."
+                "originX, and originY. Nothing is guessed. "
+                "Extra padding on the right and bottom is allowed."
                 % (needed_width, needed_height, sheet_width, sheet_height),
                 code="bad_metadata",
             )
@@ -605,9 +606,12 @@ class Spritesheet:
         self.transparent_tolerance = _require_nonnegative_int(
             transparent_tolerance, "transparentTolerance"
         )
-        self.transparent_mode = _parse_transparent_mode(
-            transparent_mode, "transparentMode"
-        )
+        if transparent_mode is None and self.transparent_color is not None:
+            self.transparent_mode = "color"
+        else:
+            self.transparent_mode = _parse_transparent_mode(
+                transparent_mode, "transparentMode"
+            )
         if self.transparent_mode == "none":
             self.transparent_color = None
             self.transparent_tolerance = 0
@@ -698,7 +702,7 @@ class Spritesheet:
 
     @property
     def animation_names(self):
-        return sorted(self._animations.keys())
+        return list(self._animations.keys())
 
     def frame_rect(self, index):
         index = _require_int(index, "frame index")
@@ -779,14 +783,15 @@ class Spritesheet:
             return self._frame_cache[index]
         x, y, width, height = self.frame_rect(index)
         canvas = DOCUMENT.createElement("canvas")
-        canvas.width = width
-        canvas.height = height
+        canvas.setAttribute("width", str(width))
+        canvas.setAttribute("height", str(height))
         ctx = canvas.getContext("2d")
-        ctx.drawImage(self._image, x, y, width, height, 0, 0, width, height)
+        raw = getattr(self._image, 'elt', self._image)
+        ctx.drawImage(raw, x, y, width, height, 0, 0, width, height)
         if self.transparent_color is not None:
             image_data = ctx.getImageData(0, 0, width, height)
             data = image_data.data
-            tr, tg, tb = self.transparent_color
+            tr, tg, tb = self.transparent_color[:3]
             tol = self.transparent_tolerance
             total = data.length
             i = 0
@@ -933,7 +938,7 @@ class Spritesheet:
         )
 
     @classmethod
-    def from_json(cls, text):
+    def from_json(cls, text, image=None):
         if type(text) is not str or text.strip() == "":
             raise SpritesheetError(
                 "from_json needs a non empty JSON string.",
@@ -952,13 +957,18 @@ class Spritesheet:
         if "meta" in data and "frames" in data:
             return cls._parse_aseprite_json(data)
         # TexturePacker: {"frames": {"name": {"frame": {...}}}, "meta": {...}}
-        if type(data.get("frames")) is dict and "frame" in str(list(data["frames"].values())[0]) if data.get("frames") else False:
-            return cls._parse_texturepacker_json(data)
+        frames_dict = data.get("frames")
+        if type(frames_dict) is dict and len(frames_dict) > 0:
+            first_frame = list(frames_dict.values())[0]
+            if type(first_frame) is dict and "frame" in first_frame:
+                return cls._parse_texturepacker_json(data)
         # Piskel: {"piskel": {...}}
         if "piskel" in data:
             return cls._parse_piskel_json(data)
         # Generic SCS: {"cols": ..., "animations": ...}
         if "cols" in data and "animations" in data:
+            if image is not None:
+                return cls.from_dict(data, image=image)
             return data
         raise SpritesheetError(
             "Unknown spritesheet JSON. Expected SCS, Aseprite, TexturePacker, or Piskel format.",
@@ -1088,7 +1098,13 @@ class Spritesheet:
     @classmethod
     async def from_url(cls, url, cols, rows, frame_width, frame_height,
                        margin, spacing, origin_x, origin_y, animations,
-                       transparent_color, transparent_tolerance):
+                       transparent_color, transparent_tolerance,
+                       name=None, source_url=None, source_kind=None,
+                       source_file_name=None, frame_mode=None,
+                       transparent_mode=None, scale=None,
+                       frame_names=None, frame_tags=None,
+                       frame_durations=None, app=None, version=None,
+                       image_format=None, description=None, tags=None):
         if type(url) is not str or url == "":
             raise SpritesheetError(
                 "from_url needs a non empty URL string, got %r." % (url,),
@@ -1106,13 +1122,26 @@ class Spritesheet:
             image, cols, rows, frame_width, frame_height, margin, spacing,
             origin_x, origin_y, animations,
             transparent_color, transparent_tolerance,
+            name=name, source_url=source_url if source_url is not None else url,
+            source_kind=source_kind if source_kind is not None else "url",
+            source_file_name=source_file_name, frame_mode=frame_mode,
+            transparent_mode=transparent_mode, scale=scale,
+            frame_names=frame_names, frame_tags=frame_tags,
+            frame_durations=frame_durations, app=app, version=version,
+            image_format=image_format, description=description, tags=tags,
         )
 
     @classmethod
     async def from_data_url(cls, data_url, cols, rows, frame_width,
                             frame_height, margin, spacing, origin_x,
                             origin_y, animations, transparent_color,
-                            transparent_tolerance):
+                            transparent_tolerance,
+                            name=None, source_url=None, source_kind=None,
+                            source_file_name=None, frame_mode=None,
+                            transparent_mode=None, scale=None,
+                            frame_names=None, frame_tags=None,
+                            frame_durations=None, app=None, version=None,
+                            image_format=None, description=None, tags=None):
         if type(data_url) is not str or not data_url.startswith("data:image"):
             raise SpritesheetError(
                 "from_data_url needs a data:image URL, got %r." % (data_url,),
@@ -1129,12 +1158,24 @@ class Spritesheet:
             image, cols, rows, frame_width, frame_height, margin, spacing,
             origin_x, origin_y, animations,
             transparent_color, transparent_tolerance,
+            name=name, source_url=source_url, source_kind=source_kind if source_kind is not None else "data_url",
+            source_file_name=source_file_name, frame_mode=frame_mode,
+            transparent_mode=transparent_mode, scale=scale,
+            frame_names=frame_names, frame_tags=frame_tags,
+            frame_durations=frame_durations, app=app, version=version,
+            image_format=image_format, description=description, tags=tags,
         )
 
     @classmethod
     async def from_blob(cls, blob, cols, rows, frame_width, frame_height,
                         margin, spacing, origin_x, origin_y, animations,
-                        transparent_color, transparent_tolerance):
+                        transparent_color, transparent_tolerance,
+                        name=None, source_url=None, source_kind=None,
+                        source_file_name=None, frame_mode=None,
+                        transparent_mode=None, scale=None,
+                        frame_names=None, frame_tags=None,
+                        frame_durations=None, app=None, version=None,
+                        image_format=None, description=None, tags=None):
         if blob is None:
             raise SpritesheetError(
                 "from_blob needs a Blob or File.", code="bad_metadata"
@@ -1153,27 +1194,62 @@ class Spritesheet:
             image, cols, rows, frame_width, frame_height, margin, spacing,
             origin_x, origin_y, animations,
             transparent_color, transparent_tolerance,
+            name=name, source_url=source_url, source_kind=source_kind if source_kind is not None else "blob",
+            source_file_name=source_file_name, frame_mode=frame_mode,
+            transparent_mode=transparent_mode, scale=scale,
+            frame_names=frame_names, frame_tags=frame_tags,
+            frame_durations=frame_durations, app=app, version=version,
+            image_format=image_format, description=description, tags=tags,
         )
 
     @classmethod
     async def from_file(cls, file, cols, rows, frame_width, frame_height,
                         margin, spacing, origin_x, origin_y, animations,
-                        transparent_color, transparent_tolerance):
+                        transparent_color, transparent_tolerance,
+                        name=None, source_url=None, source_kind=None,
+                        source_file_name=None, frame_mode=None,
+                        transparent_mode=None, scale=None,
+                        frame_names=None, frame_tags=None,
+                        frame_durations=None, app=None, version=None,
+                        image_format=None, description=None, tags=None):
+        try:
+            file_name = str(file.name)
+        except Exception:
+            file_name = None
         return await cls.from_blob(
             file, cols, rows, frame_width, frame_height, margin, spacing,
             origin_x, origin_y, animations,
             transparent_color, transparent_tolerance,
+            name=name, source_url=source_url,
+            source_kind=source_kind if source_kind is not None else "file",
+            source_file_name=source_file_name if source_file_name is not None else file_name,
+            frame_mode=frame_mode, transparent_mode=transparent_mode, scale=scale,
+            frame_names=frame_names, frame_tags=frame_tags,
+            frame_durations=frame_durations, app=app, version=version,
+            image_format=image_format, description=description, tags=tags,
         )
 
 
 async def load_spritesheet(url, cols, rows, frame_width, frame_height,
                            margin, spacing, origin_x, origin_y, animations,
-                           transparent_color, transparent_tolerance):
+                           transparent_color, transparent_tolerance,
+                           name=None, source_url=None, source_kind=None,
+                           source_file_name=None, frame_mode=None,
+                           transparent_mode=None, scale=None,
+                           frame_names=None, frame_tags=None,
+                           frame_durations=None, app=None, version=None,
+                           image_format=None, description=None, tags=None):
     """Load a sheet from a URL. Same arguments as Spritesheet.from_url."""
     return await Spritesheet.from_url(
         url, cols, rows, frame_width, frame_height, margin, spacing,
         origin_x, origin_y, animations,
         transparent_color, transparent_tolerance,
+        name=name, source_url=source_url, source_kind=source_kind,
+        source_file_name=source_file_name, frame_mode=frame_mode,
+        transparent_mode=transparent_mode, scale=scale,
+        frame_names=frame_names, frame_tags=frame_tags,
+        frame_durations=frame_durations, app=app, version=version,
+        image_format=image_format, description=description, tags=tags,
     )
 
 
