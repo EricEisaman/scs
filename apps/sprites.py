@@ -426,6 +426,11 @@ def _install_sheet(app, sheet, scale, label):
     first = names[0]
     app.selectedAnimation = first
     app.sprite = spritesheet_ext.Sprite(sheet, first, app.stepsPerSecond)
+    try:
+        app.sprite.pause()
+        app.sprite.jump_to_position(0)
+    except Exception:
+        pass
     app.loading = False
     app.labStatus = label
     app.labErrors = []
@@ -694,7 +699,7 @@ def _draw_lab_overlay(app):
     cx, cy, cw, ch = _lab_close_rect()
     _draw_button(cx, cy, cw, ch, "X", fill=rgb(90, 35, 35))
     tabs = _lab_tab_rects()
-    for key, label in [("grid", "1 Grid"), ("anims", "2 Animations"), ("playback", "3 Playback")]:
+    for key, label in [("grid", "Grid"), ("anims", "Animations"), ("playback", "Playback")]:
         x, y, w, h = tabs[key]
         active = app.labPage == key
         _draw_button(x, y, w, h, label, active=active)
@@ -724,10 +729,10 @@ def _draw_ground(app):
     end_ty = int((app.cameraY + APP_HEIGHT) // TILE) + 1
     for ty in range(start_ty, end_ty + 1):
         for tx in range(start_tx, end_tx + 1):
-            world_cx = tx * TILE + TILE // 2
-            world_cy = ty * TILE + TILE // 2
-            screen_x = world_cx - app.cameraX
-            screen_y = world_cy - app.cameraY
+            world_x = tx * TILE
+            world_y = ty * TILE
+            screen_x = world_x - app.cameraX
+            screen_y = world_y - app.cameraY
             if (tx + ty) % 2 == 0:
                 fill = rgb(74, 124, 62)
             else:
@@ -735,12 +740,10 @@ def _draw_ground(app):
             drawRect(screen_x, screen_y, TILE, TILE, fill=fill, align="topLeft")
             h = (tx * 73856093 ^ ty * 19349663) % 100
             if h < 8:
-                drawCircle(screen_x, screen_y, 5, fill=rgb(255, 220, 90))
+                drawCircle(screen_x + TILE // 2, screen_y + TILE // 2, 5, fill=rgb(255, 220, 90))
             elif h < 14:
-                drawRect(screen_x, screen_y, 12, 8, fill=rgb(120, 120, 130), align="topLeft")
-    world_cx = WORLD_WIDTH // 2 - app.cameraX
-    world_cy = WORLD_HEIGHT // 2 - app.cameraY
-    drawRect(world_cx, world_cy, WORLD_WIDTH, WORLD_HEIGHT,
+                drawRect(screen_x + TILE // 2 - 6, screen_y + TILE // 2 - 4, 12, 8, fill=rgb(120, 120, 130), align="topLeft")
+    drawRect(0 - app.cameraX, 0 - app.cameraY, WORLD_WIDTH, WORLD_HEIGHT,
              fill=None, border=rgb(255, 255, 255), borderWidth=3, align="topLeft")
     if app.moveTarget is not None:
         target_x, target_y = app.moveTarget
@@ -904,6 +907,7 @@ def _handle_lab_click(app, x, y):
             return
         if _point_in(x, y, rects["step"]):
             if app.sprite is not None:
+                app._wasMoving = False
                 app.sprite.pause()
                 animation = app.sprite.current_animation
                 next_pos = (app.sprite.current_position + 1) % animation.frame_count
@@ -912,6 +916,7 @@ def _handle_lab_click(app, x, y):
             return
         if _point_in(x, y, rects["reset"]):
             if app.sprite is not None:
+                app._wasMoving = False
                 app.sprite.jump_to_position(0)
                 app.sprite.pause()
                 app.lastPreviewFrame = app.sprite.current_frame_index
@@ -919,6 +924,14 @@ def _handle_lab_click(app, x, y):
         for pos, frame_index, rect in rects["thumbs"]:
             if _point_in(x, y, rect):
                 _select_animation(app, app.selectedAnimation, pos)
+                if app.sprite is not None:
+                    app.sprite.pause()
+                    # _select_animation preserved playing, force pause on clicked frame
+                    try:
+                        app.sprite.jump_to_position(pos)
+                    except Exception:
+                        pass
+                    app.lastPreviewFrame = app.sprite.current_frame_index
                 return
     app.focusedField = None
 
@@ -1159,6 +1172,8 @@ def _go_idle(app):
     _stand(app)
 
 def onStep(app):
+    if app.showLab:
+        return
     dx = 0
     dy = 0
     held = app.heldKeys
@@ -1205,9 +1220,8 @@ def onStep(app):
                 _set_walk(app, name)
             app._wasMoving = True
     else:
-        if was_moving:
-            _go_idle(app)
-            app._wasMoving = False
+        _go_idle(app)
+        app._wasMoving = False
     app.cameraX = _clamp(app.playerX - APP_WIDTH // 2, 0, WORLD_WIDTH - APP_WIDTH)
     app.cameraY = _clamp(app.playerY - APP_HEIGHT // 2, -56, WORLD_HEIGHT - 644)
     if app.sprite is not None and app.sprite.playing:
