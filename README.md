@@ -4,10 +4,10 @@
 
 > A fast, faithful, Brython-powered implementation of the **CMU Graphics** API that runs in the browser. No server-side Python backend is required; scientific-computing labs load Pyodide and SciPy in a Web Worker when needed.
 
-[[Brython](https://img.shields.io/badge/Brython-3.11.3-blue)](https://brython.info/)
-[[CMU Graphics](https://img.shields.io/badge/API-CMU%20Graphics-red)](https://academy.cs.cmu.edu/)
-[[License](https://img.shields.io/badge/license-MIT-black)](LICENSE)
-[[Apps](https://img.shields.io/badge/apps-19-green)](#apps-included)
+[![Brython](https://img.shields.io/badge/Brython-3.11.3-blue)](https://brython.info/)
+[![CMU Graphics](https://img.shields.io/badge/API-CMU%20Graphics-red)](https://academy.cs.cmu.edu/)
+[![License](https://img.shields.io/badge/license-MIT-black)](LICENSE)
+[![Apps](https://img.shields.io/badge/apps-19-green)](#apps-included)
 
 Live demo:
 <a href="https://ericeisaman.github.io/scs/" target="_blank" rel="noopener noreferrer">
