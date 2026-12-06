@@ -1,8 +1,8 @@
 """SCS app: sprites. Auto load, in canvas lab, no DOM panel.
 
 The example sheet loads automatically on start. No button press is
-needed. The sheet is apps/assets/spritesheet-example.png, a 4 by 4
-Piskel sheet. Row 0 down, row 1 up, row 2 left, row 3 right.
+needed. The sheet is apps/assets/charizard-spritesheet.png, a 3 by 4
+sheet. Row 0 up, row 1 right, row 2 down, row 3 left.
 
 Lab, like Fourier Ear Lab: one button in the top bar opens an overlay
 inside the app bounds. The overlay is drawn with the 2D CMU Graphics
@@ -37,28 +37,28 @@ DOCUMENT = WINDOW.document
 
 APP_WIDTH = 1050
 APP_HEIGHT = 700
-EXAMPLE_URL = "apps/assets/character-anims.png"
+EXAMPLE_URL = "apps/assets/charizard-spritesheet.png"
 # Single canonical URL. Relative, same-origin, no crossOrigin.
 # The app is exec'd text, it has no file base, so this resolves
 # against the page URL. Sandbox and ?app= are the same page
 # origin, so there is no second URL to try.
 
 EXAMPLE_GRID = {
-    "cols": "4", "rows": "4", "frameMode": "auto",
+    "cols": "3", "rows": "4", "frameMode": "auto",
     "frameW": "", "frameH": "", "margin": "0", "spacing": "0",
     "originX": "0", "originY": "0", "transparentMode": "none",
-    "transparentHex": "#ffffff", "tolerance": "0", "scale": "0.5",
+    "transparentHex": "#ffffff", "tolerance": "0", "scale": "3.0",
     "idleAnimation": "",
 }
 
 EXAMPLE_ANIMS = [
-    {"name": "walk_down", "frames": "0-3", "fps": "8",
+    {"name": "walk_down", "frames": "6-8", "fps": "12",
      "loop": True, "pingpong": False},
-    {"name": "walk_up", "frames": "4-7", "fps": "8",
+    {"name": "walk_up", "frames": "0-2", "fps": "12",
      "loop": True, "pingpong": False},
-    {"name": "walk_left", "frames": "8-11", "fps": "8",
+    {"name": "walk_left", "frames": "9-11", "fps": "12",
      "loop": True, "pingpong": False},
-    {"name": "walk_right", "frames": "12-15", "fps": "8",
+    {"name": "walk_right", "frames": "3-5", "fps": "12",
      "loop": True, "pingpong": False},
 ]
 
@@ -66,7 +66,7 @@ WORLD_WIDTH = 2100
 WORLD_HEIGHT = 1400
 TILE = 70
 PLAYER_SPEED = 4
-DEFAULT_SCALE = 4
+DEFAULT_SCALE = 3
 
 LAB_X = 40
 LAB_Y = 56
@@ -472,10 +472,10 @@ async def _load_example(app, reset_lab=True):
             transparent_tolerance=values["tolerance"],
             transparent_mode=values["transparent_mode"],
             frame_mode=values["frame_mode"],
-            name="spritesheet-example",
+            name="charizard",
             source_url=example_url,
             source_kind="example",
-            source_file_name="spritesheet-example.png",
+            source_file_name="charizard-spritesheet.png",
         )
     except Exception as exc:
         app.labErrors = [str(exc) + " Tried: " + example_url]
@@ -545,7 +545,7 @@ async def _apply_lab(app):
                 name="lab-sheet",
                 source_url=EXAMPLE_URL,
                 source_kind="lab",
-                source_file_name="spritesheet-example.png",
+                source_file_name="charizard-spritesheet.png",
             )
     except Exception as exc:
         app.labErrors = [str(exc)]

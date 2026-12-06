@@ -15,7 +15,7 @@ H for help, M to mute, R to reset to the village start. Animations
 change only on key or click. No autoswitch.
 
 There are no timeouts. Movement is driven by onStep. Triggers fire
-from onStep after a move. One sheet URL, one load path, one audio path.
+from onStep after a move. Three sheet URLs, one shared load path, one audio path.
 On load failure the canvas shows the error and stops.
 """
 
@@ -36,12 +36,17 @@ DOCUMENT = WINDOW.document
 
 APP_WIDTH = 1050
 APP_HEIGHT = 700
-EXAMPLE_URL = "apps/assets/character-anims.png"
+EXAMPLE_URL = "apps/assets/charizard-spritesheet.png"
+CHARIZARD_URL = "apps/assets/charizard-spritesheet.png"
+PIKACHU_URL = "apps/assets/pikachu-spritesheet.png"
+JIGGLYPUFF_URL = "apps/assets/jigglypuff-spritesheet.png"
+NPC_URLS = {"npc_1": PIKACHU_URL, "npc_2": JIGGLYPUFF_URL}
+BASE_FRAME = 32
 TILE = 70
 PLAYER_SPEED = 4
 PLAYER_RADIUS = 16
 NPC_SPEED = 2
-DISPLAY_SCALE = 0.32
+DISPLAY_SCALE = 3.0
 
 VILLAGE_COLS = 30
 VILLAGE_ROWS = 20
@@ -172,9 +177,9 @@ def _build_world(app):
     world.add_scene(shop)
 
     world.set_current("village")
-    world.add_actor("player", 1050, 665, radius=PLAYER_RADIUS, scene_name="village", is_npc=False, label="Player")
-    world.add_actor("npc_1", 800, 800, radius=PLAYER_RADIUS, scene_name="village", is_npc=True, label="NPC 1")
-    world.add_actor("npc_2", 1500, 600, radius=PLAYER_RADIUS, scene_name="village", is_npc=True, label="NPC 2")
+    world.add_actor("player", 1050, 665, radius=PLAYER_RADIUS, scene_name="village", is_npc=False, label="Charizard")
+    world.add_actor("npc_1", 800, 800, radius=PLAYER_RADIUS, scene_name="village", is_npc=True, label="Pikachu")
+    world.add_actor("npc_2", 1500, 600, radius=PLAYER_RADIUS, scene_name="village", is_npc=True, label="Jigglypuff")
 
     def on_house_door(manager, actor, trigger):
         if actor.id != "player":
@@ -249,49 +254,47 @@ def _build_world(app):
     app.sceneName = "village"
     return world
 
+async def _load_one_sheet(url, name, file_name):
+    sheet_w, sheet_h = await spritesheet_ext.measure_url(url)
+    frame_w = sheet_w // 3
+    frame_h = sheet_h // 4
+    if frame_w <= 0 or frame_h <= 0:
+        raise ValueError("Sheet size " + str(sheet_w) + "x" + str(sheet_h) + " does not fit 3x4.")
+    sheet = await spritesheet_ext.Spritesheet.from_url(
+        url,
+        cols=3, rows=4,
+        frame_width=frame_w, frame_height=frame_h,
+        margin=0, spacing=0, origin_x=0, origin_y=0,
+        animations={
+            "walk_down": {"frames": [6, 7, 8], "fps": 12, "loop": True, "pingpong": False},
+            "walk_up": {"frames": [0, 1, 2], "fps": 12, "loop": True, "pingpong": False},
+            "walk_left": {"frames": [9, 10, 11], "fps": 12, "loop": True, "pingpong": False},
+            "walk_right": {"frames": [3, 4, 5], "fps": 12, "loop": True, "pingpong": False},
+        },
+        transparent_color=None, transparent_tolerance=0,
+        transparent_mode="none",
+        name=name,
+        source_url=url,
+        source_kind="example",
+        source_file_name=file_name,
+    )
+    return sheet, sheet_w, sheet_h
+
 async def _load_sheet(app):
     app.labErrors = []
     app.labStatus = "Loading sheet from " + EXAMPLE_URL
     app.loading = True
     try:
-        sheet_w, sheet_h = await spritesheet_ext.measure_url(EXAMPLE_URL)
-    except Exception as exc:
-        app.labErrors = [str(exc) + " Tried: " + EXAMPLE_URL]
-        app.labStatus = "Sheet failed to measure."
-        app.loading = False
-        return
-    frame_w = sheet_w // 4
-    frame_h = sheet_h // 4
-    if frame_w <= 0 or frame_h <= 0:
-        app.labErrors = ["Sheet size " + str(sheet_w) + "x" + str(sheet_h) + " does not fit 4x4."]
-        app.labStatus = "Sheet grid does not fit."
-        app.loading = False
-        return
-    try:
-        sheet = await spritesheet_ext.Spritesheet.from_url(
-            EXAMPLE_URL,
-            cols=4, rows=4,
-            frame_width=frame_w, frame_height=frame_h,
-            margin=0, spacing=0, origin_x=0, origin_y=0,
-            animations={
-                "walk_down": {"frames": [0, 1, 2, 3], "fps": 8, "loop": True, "pingpong": False},
-                "walk_up": {"frames": [4, 5, 6, 7], "fps": 8, "loop": True, "pingpong": False},
-                "walk_left": {"frames": [8, 9, 10, 11], "fps": 8, "loop": True, "pingpong": False},
-                "walk_right": {"frames": [12, 13, 14, 15], "fps": 8, "loop": True, "pingpong": False},
-            },
-            transparent_color=None, transparent_tolerance=0,
-            transparent_mode="none",
-            name="character-anims",
-            source_url=EXAMPLE_URL,
-            source_kind="example",
-            source_file_name="character-anims.png",
-        )
+        sheet, sheet_w, sheet_h = await _load_one_sheet(EXAMPLE_URL, "charizard", "charizard-spritesheet.png")
     except Exception as exc:
         app.labErrors = [str(exc) + " Tried: " + EXAMPLE_URL]
         app.labStatus = "Sheet failed to load."
         app.loading = False
         return
     app.sheet = sheet
+    app.npcSheets = {}
+    app.displayScales = {}
+    app.displayScales["player"] = DISPLAY_SCALE * (BASE_FRAME / sheet.frame_width)
     first = "walk_down"
     app.sprite = spritesheet_ext.Sprite(sheet, first, app.stepsPerSecond)
     try:
@@ -301,7 +304,19 @@ async def _load_sheet(app):
         pass
     app.npcSprites = {}
     for npc_id in ["npc_1", "npc_2"]:
-        sprite = spritesheet_ext.Sprite(sheet, first, app.stepsPerSecond)
+        url = NPC_URLS[npc_id]
+        name = "pikachu" if npc_id == "npc_1" else "jigglypuff"
+        file_name = "pikachu-spritesheet.png" if npc_id == "npc_1" else "jigglypuff-spritesheet.png"
+        try:
+            npc_sheet, npc_w, npc_h = await _load_one_sheet(url, name, file_name)
+        except Exception as exc:
+            app.labErrors = [str(exc) + " Tried: " + url]
+            app.labStatus = "Sheet failed to load."
+            app.loading = False
+            return
+        app.npcSheets[npc_id] = npc_sheet
+        app.displayScales[npc_id] = DISPLAY_SCALE * (BASE_FRAME / npc_sheet.frame_width)
+        sprite = spritesheet_ext.Sprite(npc_sheet, first, app.stepsPerSecond)
         try:
             sprite.pause()
             sprite.jump_to_position(0)
@@ -309,7 +324,7 @@ async def _load_sheet(app):
             pass
         app.npcSprites[npc_id] = sprite
     app.loading = False
-    app.labStatus = "Sheet loaded. " + str(sheet_w) + "x" + str(sheet_h)
+    app.labStatus = "Sheets loaded. Charizard " + str(sheet_w) + "x" + str(sheet_h) + "."
 
 def _play_sound(app, preset, seed=1):
     if not HAS_PROC_AUDIO or app.muted:
@@ -364,6 +379,8 @@ def onAppStart(app):
     app.sheet = None
     app.sprite = None
     app.npcSprites = {}
+    app.npcSheets = {}
+    app.displayScales = {}
     app.loading = False
     app.labStatus = "Loading sheet."
     app.labErrors = []
@@ -640,8 +657,10 @@ def redrawAll(app):
                 continue
             sx = npc.x - app.cameraX
             sy = npc.y - app.cameraY
-            dw = app.sheet.frame_width * DISPLAY_SCALE
-            dh = app.sheet.frame_height * DISPLAY_SCALE
+            npc_sheet = app.npcSheets.get(npc_id, app.sheet)
+            npc_scale = app.displayScales.get(npc_id, DISPLAY_SCALE)
+            dw = npc_sheet.frame_width * npc_scale
+            dh = npc_sheet.frame_height * npc_scale
             center_y = sy - dh // 2 + 8
             _draw_shadow(app, sx, sy, dw)
             sprite = app.npcSprites.get(npc_id, None)
@@ -651,8 +670,9 @@ def redrawAll(app):
         player = app.world.get_actor("player")
         sx = player.x - app.cameraX
         sy = player.y - app.cameraY
-        dw = app.sheet.frame_width * DISPLAY_SCALE
-        dh = app.sheet.frame_height * DISPLAY_SCALE
+        player_scale = app.displayScales.get("player", DISPLAY_SCALE)
+        dw = app.sheet.frame_width * player_scale
+        dh = app.sheet.frame_height * player_scale
         center_y = sy - dh // 2 + 8
         _draw_shadow(app, sx, sy, dw)
         spritesheet_ext.draw_sprite(app.sprite, sx, center_y, dw, dh)
