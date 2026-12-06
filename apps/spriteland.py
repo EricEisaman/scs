@@ -55,6 +55,97 @@ VILLAGE_ROWS = 20
 HOUSE_COLS = 15
 HOUSE_ROWS = 10
 
+# --- Scene layout config, string based, near top ---
+# One char per tile, one string per row. Edit these strings to move elements.
+# Legend: . grass or floor, = road, : path, H house, S shop, W water, Q quicksand,
+# C campfire, T tree, B bush, F fence, E hedge, # rock wall or furniture, P plant, D door.
+SCENE_LAYOUTS = {
+    "village": [
+        "##############################",
+        "#............................#",
+        "#.T.........T.............T..#",
+        "#...HHHHHH........SSSSSS.....#",
+        "#...HHHHHH.....B..SSSSSS.....#",
+        "#...HHHHHHB.......SSSSSS..B..#",
+        "#...HHHHHH........SSSSSS.....#",
+        "#...HHDHHH........SSDSSS.....#",
+        "#.....:.............:........#",
+        "#============================#",
+        "#============================#",
+        "#.T.EEEEEE........EEEEEE...T.#",
+        "#....:..FFF.C................#",
+        "#.WWWW................C......#",
+        "#.WWWW.......................#",
+        "#.WWWW........QQQ............#",
+        "#...........B.QQQ............#",
+        "#.........T..............T...#",
+        "#............................#",
+        "##############################",
+    ],
+    "house_inside": [
+        "...............",
+        "...............",
+        "..###.......C..",
+        "...............",
+        "...............",
+        "..........##...",
+        "...............",
+        "..P............",
+        "...............",
+        ".......D.......",
+    ],
+    "shop_inside": [
+        "...............",
+        "...............",
+        "...######......",
+        "...............",
+        "...............",
+        "..##......##...",
+        "...............",
+        "............P..",
+        "...............",
+        ".......D.......",
+    ],
+}
+SCENE_DOORS = {
+    "village": {(6, 7): ("house_inside", 7, 8), (20, 7): ("shop_inside", 7, 8)},
+    "house_inside": {(7, 9): ("village", 6, 8)},
+    "shop_inside": {(7, 9): ("village", 20, 8)},
+}
+SCENE_META = {
+    "village": {"label": "Village", "ground": "grass", "is_interior": False, "interior_of": None},
+    "house_inside": {"label": "House Inside", "ground": "floor_wood", "is_interior": True, "interior_of": "house"},
+    "shop_inside": {"label": "Shop Inside", "ground": "floor_stone", "is_interior": True, "interior_of": "shop"},
+}
+# --- Scene style config, near top ---
+# Ground colors are applied to spritescene GROUND_COLORS. Building wall and roof
+# are applied to each building element wall_color and roof_color. HUD and character
+# colors are used by spriteland drawing.
+SCENE_STYLES = {
+    "ground": {
+        "grass": rgb(120, 180, 90),
+        "grass_dark": rgb(110, 170, 80),
+        "road": rgb(70, 70, 76),
+        "path": rgb(196, 164, 110),
+        "water": rgb(52, 120, 200),
+        "quicksand": rgb(210, 180, 90),
+        "floor_wood": rgb(180, 140, 90),
+        "floor_stone": rgb(140, 140, 145),
+    },
+    "building": {"wall": rgb(240, 230, 200), "roof": rgb(150, 60, 50), "door": rgb(110, 70, 35)},
+    "tree": {"trunk": rgb(110, 70, 35), "leaves": rgb(40, 110, 45)},
+    "bush": {"fill": rgb(50, 140, 60)},
+    "hedge": {"fill": rgb(45, 120, 50)},
+    "campfire": {"ring": rgb(120, 120, 125), "flame": rgb(255, 140, 30)},
+    "quicksand": {"fill": rgb(210, 180, 90), "border": rgb(160, 130, 60)},
+    "hud": {"background": rgb(18, 22, 28), "message": rgb(255, 255, 255), "move_target": rgb(255, 215, 94), "status": rgb(174, 184, 198)},
+    "character": {"label": rgb(255, 255, 255), "shadow": rgb(0, 0, 0)},
+}
+TRIGGER_COOLDOWNS = {"quicksand": 25, "campfire": 25}
+QUICKSAND_DRAIN = 12
+QUICKSAND_COOLDOWN_TICKS = 25
+CAMPFIRE_HEAL = 10
+
 def _clamp(value, low, high):
     if value < low:
         return low
@@ -118,71 +209,161 @@ def _stand(app, sprite):
     except Exception:
         pass
 
+
+def _trigger_ready(app, actor_id, kind):
+    cooldown = TRIGGER_COOLDOWNS.get(kind, 25)
+    last = app.triggerLastTick.get((actor_id, kind), -1000000)
+    if app.tick - last < cooldown:
+        return False
+    app.triggerLastTick[(actor_id, kind)] = app.tick
+    return True
+
+def _rects_for_char(grid, ch, extra=None):
+    rows = len(grid)
+    cols = len(grid[0]) if rows else 0
+    extra = extra or set()
+    seen = set()
+    rects = []
+    for ty in range(rows):
+        for tx in range(cols):
+            cell = grid[ty][tx]
+            if cell != ch and cell not in extra:
+                continue
+            if (tx, ty) in seen:
+                continue
+            if cell != ch:
+                continue
+            w = 0
+            while tx + w < cols and (grid[ty][tx + w] == ch or grid[ty][tx + w] in extra) and (tx + w, ty) not in seen:
+                w += 1
+            h = 1
+            while ty + h < rows:
+                ok = True
+                for dx in range(w):
+                    c = grid[ty + h][tx + dx]
+                    if c != ch and c not in extra:
+                        ok = False
+                        break
+                    if (tx + dx, ty + h) in seen:
+                        ok = False
+                        break
+                if not ok:
+                    break
+                h += 1
+            for dy in range(h):
+                for dx in range(w):
+                    seen.add((tx + dx, ty + dy))
+            rects.append((tx, ty, w, h))
+    return rects
+
+def _apply_scene_styles(world):
+    try:
+        for name, color in SCENE_STYLES["ground"].items():
+            spritescene_ext.GROUND_COLORS[name] = color
+    except Exception:
+        pass
+    for scene_name in SCENE_LAYOUTS:
+        try:
+            scene = world.get_scene(scene_name)
+        except Exception:
+            continue
+        for element in scene.elements.values():
+            if element.kind == "building":
+                try:
+                    element.wall_color = SCENE_STYLES["building"]["wall"]
+                    element.roof_color = SCENE_STYLES["building"]["roof"]
+                except Exception:
+                    pass
+
+def _build_scene_from_layout(world, scene_name):
+    layout = SCENE_LAYOUTS[scene_name]
+    meta = SCENE_META[scene_name]
+    cols = len(layout[0])
+    rows = len(layout)
+    for row in layout:
+        if len(row) != cols:
+            raise ValueError("Layout row length mismatch in " + scene_name)
+    scene = spritescene_ext.Scene(scene_name, cols, rows, tile_size=TILE, ground=meta["ground"])
+    scene.label = meta["label"]
+    scene.is_interior = meta["is_interior"]
+    scene.interior_of = meta["interior_of"]
+    scene.fill_ground(meta["ground"])
+    grid = layout
+    for ch, is_house in [("H", True), ("S", False)]:
+        for (tx, ty, w, h) in _rects_for_char(grid, ch, extra={"D"}):
+            door_tx = None
+            door_ty = None
+            target = None
+            entry_tx = None
+            entry_ty = None
+            for dy in range(h):
+                for dx in range(w):
+                    cx = tx + dx
+                    cy = ty + dy
+                    if grid[cy][cx] == "D" and (cx, cy) in SCENE_DOORS.get(scene_name, {}):
+                        door_tx = cx
+                        door_ty = cy
+                        target, entry_tx, entry_ty = SCENE_DOORS[scene_name][(cx, cy)]
+            if scene_name != "village":
+                continue
+            if door_tx is None:
+                continue
+            if is_house:
+                eid = "house"
+                label = "House"
+            else:
+                eid = "shop"
+                label = "Shop"
+            scene.add_building(eid, tx, ty, w, h, door_tx=door_tx, door_ty=door_ty, interior_scene=target, label=label, entry_tx=entry_tx, entry_ty=entry_ty)
+    for (tx, ty, w, h) in _rects_for_char(grid, "="):
+        scene.add_road("road_%d_%d" % (tx, ty), tx, ty, w, h, label="Road")
+    for (tx, ty, w, h) in _rects_for_char(grid, ":"):
+        scene.add_path("path_%d_%d" % (tx, ty), tx, ty, w, h, label="Path")
+    for (tx, ty, w, h) in _rects_for_char(grid, "W"):
+        scene.add_water("water_%d_%d" % (tx, ty), tx, ty, w, h, label="Water")
+    for (tx, ty, w, h) in _rects_for_char(grid, "Q"):
+        scene.add_quicksand("quicksand_%d_%d" % (tx, ty), tx, ty, w, h, label="Quicksand")
+    for (tx, ty, w, h) in _rects_for_char(grid, "C"):
+        scene.add_campfire("campfire_%d_%d" % (tx, ty), tx, ty, label="Campfire")
+    for (tx, ty, w, h) in _rects_for_char(grid, "T"):
+        scene.add_tree("tree_%d_%d" % (tx, ty), tx, ty, label="Tree")
+    for (tx, ty, w, h) in _rects_for_char(grid, "B"):
+        scene.add_bush("bush_%d_%d" % (tx, ty), tx, ty, label="Bush")
+    for (tx, ty, w, h) in _rects_for_char(grid, "F"):
+        scene.add_fence("fence_%d_%d" % (tx, ty), tx, ty, w, h, label="Fence")
+    for (tx, ty, w, h) in _rects_for_char(grid, "E"):
+        scene.add_hedge_row("hedge_%d_%d" % (tx, ty), tx, ty, w, h, label="Hedge")
+    for (tx, ty, w, h) in _rects_for_char(grid, "#"):
+        scene.add_rock_wall("wall_%d_%d" % (tx, ty), tx, ty, w, h, label="Rock wall")
+    for (tx, ty, w, h) in _rects_for_char(grid, "P"):
+        scene.add_plant("plant_%d_%d" % (tx, ty), tx, ty, label="Plant")
+    if scene_name != "village":
+        for (tx, ty, w, h) in _rects_for_char(grid, "D"):
+            if (tx, ty) not in SCENE_DOORS.get(scene_name, {}):
+                continue
+            target, entry_tx, entry_ty = SCENE_DOORS[scene_name][(tx, ty)]
+            if scene_name == "house_inside":
+                eid = "house_exit"
+                label = "Exit"
+            elif scene_name == "shop_inside":
+                eid = "shop_exit"
+                label = "Exit"
+            else:
+                eid = "door_%d_%d" % (tx, ty)
+                label = "Door"
+            scene.add_door(eid, tx, ty, target_scene=target, entry_tx=entry_tx, entry_ty=entry_ty, label=label)
+    world.add_scene(scene)
+    return scene
+
 def _build_world(app):
     world = spritescene_ext.Spritescene()
-
-    village = spritescene_ext.Scene("village", VILLAGE_COLS, VILLAGE_ROWS, tile_size=TILE, ground="grass")
-    village.label = "Village"
-    village.fill_ground("grass")
-    village.add_road("main_road", 0, 9, 30, 2, label="Main Road")
-    village.add_path("house_path", 6, 8, 1, 1, label="House Path")
-    village.add_path("shop_path", 20, 8, 1, 1, label="Shop Path")
-    village.add_path("pond_path", 5, 12, 1, 1, label="Pond Path")
-    village.add_building("house", 4, 3, 6, 5, door_tx=6, door_ty=7, interior_scene="house_inside", label="House", entry_tx=7, entry_ty=8)
-    village.add_building("shop", 18, 3, 6, 5, door_tx=20, door_ty=7, interior_scene="shop_inside", label="Shop", entry_tx=7, entry_ty=8)
-    village.add_water("pond", 2, 13, 4, 3, label="Pond")
-    village.add_quicksand("quicksand_pit", 14, 15, 3, 2, label="Quicksand")
-    village.add_campfire("campfire_north", 12, 12, label="Campfire")
-    village.add_campfire("campfire_south", 22, 13, label="Campfire")
-    village.add_hedge_row("hedge_house", 4, 9, 6, 1, label="Hedge")
-    village.add_hedge_row("hedge_shop", 18, 9, 6, 1, label="Hedge")
-    village.add_tree("tree_1", 2, 2, label="Tree")
-    village.add_tree("tree_2", 12, 2, label="Tree")
-    village.add_tree("tree_3", 26, 2, label="Tree")
-    village.add_tree("tree_4", 2, 10, label="Tree")
-    village.add_tree("tree_5", 27, 11, label="Tree")
-    village.add_tree("tree_6", 10, 17, label="Tree")
-    village.add_tree("tree_7", 25, 17, label="Tree")
-    village.add_bush("bush_1", 10, 5, label="Bush")
-    village.add_bush("bush_2", 15, 4, label="Bush")
-    village.add_bush("bush_3", 26, 5, label="Bush")
-    village.add_bush("bush_4", 12, 16, label="Bush")
-    village.add_rock_wall("wall_top", 0, 0, 30, 1, label="Rock wall")
-    village.add_rock_wall("wall_bottom", 0, 19, 30, 1, label="Rock wall")
-    village.add_rock_wall("wall_left", 0, 0, 1, 20, label="Rock wall")
-    village.add_rock_wall("wall_right", 29, 0, 1, 20, label="Rock wall")
-    village.add_fence("fence_1", 8, 12, 3, 1, label="Fence")
-    world.add_scene(village)
-
-    house = spritescene_ext.Scene("house_inside", HOUSE_COLS, HOUSE_ROWS, tile_size=TILE, ground="floor_wood")
-    house.label = "House Inside"
-    house.is_interior = True
-    house.interior_of = "house"
-    house.fill_ground("floor_wood")
-    house.add_door("house_exit", 7, 9, target_scene="village", entry_tx=6, entry_ty=8, label="Exit")
-    house.add_campfire("fireplace", 12, 2, label="Fireplace")
-    house.add_rock_wall("bed", 2, 2, 3, 1, label="Bed")
-    house.add_rock_wall("table", 10, 5, 2, 1, label="Table")
-    house.add_plant("plant_1", 2, 7, label="Plant")
-    world.add_scene(house)
-
-    shop = spritescene_ext.Scene("shop_inside", HOUSE_COLS, HOUSE_ROWS, tile_size=TILE, ground="floor_stone")
-    shop.label = "Shop Inside"
-    shop.is_interior = True
-    shop.interior_of = "shop"
-    shop.fill_ground("floor_stone")
-    shop.add_door("shop_exit", 7, 9, target_scene="village", entry_tx=20, entry_ty=8, label="Exit")
-    shop.add_rock_wall("counter", 3, 2, 6, 1, label="Counter")
-    shop.add_rock_wall("shelf_1", 2, 5, 2, 1, label="Shelf")
-    shop.add_rock_wall("shelf_2", 10, 5, 2, 1, label="Shelf")
-    shop.add_plant("plant_shop", 12, 7, label="Plant")
-    world.add_scene(shop)
-
+    village = _build_scene_from_layout(world, "village")
+    house = _build_scene_from_layout(world, "house_inside")
+    shop = _build_scene_from_layout(world, "shop_inside")
     world.set_current("village")
     world.add_actor("player", 1050, 665, radius=PLAYER_RADIUS, scene_name="village", is_npc=False, label="Charizard")
     world.add_actor("npc_1", 800, 800, radius=PLAYER_RADIUS, scene_name="village", is_npc=True, label="Pikachu")
     world.add_actor("npc_2", 1500, 600, radius=PLAYER_RADIUS, scene_name="village", is_npc=True, label="Jigglypuff")
-
     def on_house_door(manager, actor, trigger):
         if actor.id != "player":
             return "NPC reached the house door."
@@ -192,7 +373,6 @@ def _build_world(app):
         app.cameraY = 0
         app.message = "Entered the house. Step on the exit door to leave."
         return app.message
-
     def on_shop_door(manager, actor, trigger):
         if actor.id != "player":
             return "NPC reached the shop door."
@@ -202,7 +382,6 @@ def _build_world(app):
         app.cameraY = 0
         app.message = "Entered the shop. Step on the exit door to leave."
         return app.message
-
     def on_house_exit(manager, actor, trigger):
         if actor.id != "player":
             return "NPC left the house."
@@ -210,7 +389,6 @@ def _build_world(app):
         manager.switch_current_scene("village", actor_id="player", entry_tx=6, entry_ty=8)
         app.message = "Back in the village."
         return app.message
-
     def on_shop_exit(manager, actor, trigger):
         if actor.id != "player":
             return "NPC left the shop."
@@ -218,17 +396,19 @@ def _build_world(app):
         manager.switch_current_scene("village", actor_id="player", entry_tx=20, entry_ty=8)
         app.message = "Back in the village."
         return app.message
-
     def on_campfire(manager, actor, trigger):
+        if not _trigger_ready(app, actor.id, "campfire"):
+            return "throttled"
         actor.warmth = 100
-        actor.stamina = _clamp(actor.stamina + 20, 0, 100)
+        actor.stamina = _clamp(actor.stamina + CAMPFIRE_HEAL, 0, 100)
         if actor.id != "player":
             return "NPC warmed by the fire."
         app.message = "Warm by the campfire. Stamina restored."
         return app.message
-
     def on_quicksand(manager, actor, trigger):
-        actor.stamina = _clamp(actor.stamina - 25, 0, 100)
+        if not _trigger_ready(app, actor.id, "quicksand"):
+            return "throttled"
+        actor.stamina = _clamp(actor.stamina - QUICKSAND_DRAIN, 0, 100)
         if actor.stamina <= 0:
             actor.x = 10 * TILE + TILE // 2
             actor.y = 10 * TILE + TILE // 2
@@ -242,16 +422,23 @@ def _build_world(app):
             return "NPC in quicksand. Stamina " + str(int(actor.stamina))
         app.message = "Quicksand! Stamina " + str(int(actor.stamina)) + ". Move out fast."
         return app.message
-
-    village.on_trigger("door:house", on_house_door)
-    village.on_trigger("door:shop", on_shop_door)
-    village.on_trigger("campfire:campfire_north", on_campfire)
-    village.on_trigger("campfire:campfire_south", on_campfire)
-    village.on_trigger("quicksand:quicksand_pit", on_quicksand)
-    house.on_trigger("door:house_exit", on_house_exit)
-    house.on_trigger("campfire:fireplace", on_campfire)
-    shop.on_trigger("door:shop_exit", on_shop_exit)
-
+    for tid in list(village.triggers_by_id.keys()):
+        if tid.startswith("door:"):
+            if tid == "door:house":
+                village.on_trigger(tid, on_house_door)
+            elif tid == "door:shop":
+                village.on_trigger(tid, on_shop_door)
+        elif tid.startswith("campfire:"):
+            village.on_trigger(tid, on_campfire)
+        elif tid.startswith("quicksand:"):
+            village.on_trigger(tid, on_quicksand)
+    for scene_obj, exit_handler in [(house, on_house_exit), (shop, on_shop_exit)]:
+        for tid in list(scene_obj.triggers_by_id.keys()):
+            if tid.startswith("door:"):
+                scene_obj.on_trigger(tid, exit_handler)
+            elif tid.startswith("campfire:"):
+                scene_obj.on_trigger(tid, on_campfire)
+    _apply_scene_styles(world)
     app.world = world
     app.sceneName = "village"
     return world
@@ -342,7 +529,7 @@ def _play_footstep(app):
     if ground in ("road", "path", "floor_stone", "floor_wood"):
         _play_sound(app, "character.footstep_stone", seed=app.stepCount)
     elif ground == "quicksand":
-        _play_sound(app, "weapon.explosion_small", seed=app.stepCount)
+        _play_sound(app, "character.footstep_grass", seed=app.stepCount)
     else:
         _play_sound(app, "character.footstep_grass", seed=app.stepCount)
 
@@ -532,7 +719,11 @@ def onStep(app):
         _stand(app, app.sprite)
         app._wasMoving = False
     events = app.world.check_triggers("player")
+    if len(app.world.event_log) > 200:
+        del app.world.event_log[:len(app.world.event_log) - 200]
     for event in events:
+        if event.get("handler_result") == "throttled":
+            continue
         if event["message"] != "":
             app.message = event["message"]
         if event["sound"] != "":
@@ -564,7 +755,11 @@ def onStep(app):
             if sprite is not None and sprite.playing:
                 sprite.advance(1)
         npc_events = app.world.check_triggers(npc_id)
+        if len(app.world.event_log) > 200:
+            del app.world.event_log[:len(app.world.event_log) - 200]
         for event in npc_events:
+            if event.get("handler_result") == "throttled":
+                continue
             if event["kind"] == "quicksand":
                 _play_sound(app, event["sound"], seed=app.tick)
                 app.npcSteps[npc_id] = 90
@@ -647,8 +842,8 @@ def redrawAll(app):
     app.world.draw_scene(scene.name, app.cameraX, app.cameraY, APP_WIDTH, APP_HEIGHT)
     if app.moveTarget is not None:
         tx, ty = app.moveTarget
-        drawCircle(tx - app.cameraX, ty - app.cameraY, 10, fill=None, border=rgb(255, 215, 94), borderWidth=3)
-        drawCircle(tx - app.cameraX, ty - app.cameraY, 3, fill=rgb(255, 215, 94))
+        drawCircle(tx - app.cameraX, ty - app.cameraY, 10, fill=None, border=SCENE_STYLES["hud"]["move_target"], borderWidth=3)
+        drawCircle(tx - app.cameraX, ty - app.cameraY, 3, fill=SCENE_STYLES["hud"]["move_target"])
     if app.sheet is not None and app.sprite is not None:
         for npc_id in ["npc_1", "npc_2"]:
             try:
