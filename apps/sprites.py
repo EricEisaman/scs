@@ -17,7 +17,7 @@ Control rules:
 - Move with WASD or arrow keys, or by clicking the ground. Clicking
   sets a move target. It does not change the animation.
 - Space plays or pauses. X steps one frame. H help. P sheet strip.
-  R resets the player. Esc closes the lab. 1, 2, 3 switch lab tabs
+  R resets the player. O or 0 shadow on/off. Esc closes the lab. 1, 2, 3 switch lab tabs
   when the lab is open.
 
 Lab editing:
@@ -774,7 +774,7 @@ def _draw_hud(app):
     _draw_box(0, 644, APP_WIDTH, 56, rgb(10, 12, 16))
     _draw_label_left(
         "1-9 pick animation. WASD or arrows move. Click ground to walk there. "
-        "Space play or pause. X step.",
+        "Space play or pause. X step. O or 0 shadow on/off.",
         16, 672, size=13)
 
 
@@ -788,6 +788,7 @@ def _draw_help(app):
         "Move with WASD, arrows, or by clicking the ground.",
         "Movement never changes the animation.",
         "Space plays or pauses. X steps one frame.",
+        "O or 0 turns the shadow on or off.",
         "Press SPRITESHEETS LAB to edit the sheet.",
     ]
     y = 262
@@ -988,6 +989,16 @@ def _handle_lab_key(app, key):
             app.lastPreviewFrame = app.sprite.current_frame_index
 
 
+def set_shadow(app, show):
+    app.showShadow = bool(show)
+
+
+def _draw_shadow(app, feet_x, feet_y, sprite_w):
+    if not getattr(app, "showShadow", True):
+        return
+    drawOval(feet_x, feet_y + 4, sprite_w * 0.7, sprite_w * 0.25, fill="black", opacity=25)
+
+
 def onAppStart(app):
     def _debug(msg):
         try:
@@ -1024,6 +1035,7 @@ def onAppStart(app):
     app.focusedField = None
     app.showHelp = False
     app.showSheet = False
+    app.showShadow = True
     app.lastPreviewFrame = -1
     _copy_example_lab(app)
     file_input = DOCUMENT.createElement("input")
@@ -1083,6 +1095,9 @@ def onKeyPress(app, key):
         app.showHelp = not app.showHelp
     elif key == "p":
         app.showSheet = not app.showSheet
+    elif key in ("o", "O", "0"):
+        set_shadow(app, not getattr(app, "showShadow", True))
+        app.labStatus = "Shadow on." if app.showShadow else "Shadow off. Use set_shadow(app, True) to show it."
     elif key == "r":
         app.playerX = WORLD_WIDTH // 2
         app.playerY = WORLD_HEIGHT // 2
@@ -1274,8 +1289,7 @@ def redrawAll(app):
     screen_y = app.playerY - app.cameraY
     display_w = app.sheet.frame_width * app.scale
     display_h = app.sheet.frame_height * app.scale
-    drawCircle(screen_x, screen_y + display_h // 2 - 6, 30,
-               fill="black", opacity=25)
+    _draw_shadow(app, screen_x, screen_y + display_h // 2 - 18, display_w)
     spritesheet_ext.draw_sprite(app.sprite, screen_x, screen_y, display_w, display_h)
     if app.showSheet and not app.showLab:
         _draw_sheet_preview(app)
