@@ -360,6 +360,33 @@ def _preset_coin():
     p.routing = [["osc","amp"],["osc2","amp"],["amp","bus:ui"]]
     return p
 
+def _preset_footstep_layer(layer_id, source, filter_type, freq, q, attack, decay, release, duration, gain_range):
+    p = Patch(id=layer_id, category="sfx", duration=duration, polyphony=12)
+    p.tags = ["movement","footstep","layer"]
+    if source == "sine":
+        p.graph = [
+            {"id":"osc","type":"oscillator","wave":"sine","frequency":freq},
+            {"id":"pitch","type":"param_envelope","target":"osc.frequency","points":[[0,float(freq),"exp"],[decay,float(freq)*0.5,"exp"]]},
+            {"id":"amp","type":"adsr","attack":attack,"decay":decay,"sustain":0,"release":release},
+        ]
+        p.routing = [["osc","amp"],["amp","bus:sfx"]]
+    else:
+        p.graph = [
+            {"id":"noise","type":"noise","kind":"white"},
+            {"id":"filter","type":"biquad","mode":filter_type,"frequency":freq,"q":q},
+            {"id":"amp","type":"adsr","attack":attack,"decay":decay,"sustain":0,"release":release},
+        ]
+        p.routing = [["noise","filter"],["filter","amp"],["amp","bus:sfx"]]
+    p.randomization = {"pitch_semitones":[-2,2],"gain":gain_range,"pan":[-0.15,0.15]}
+    return p
+
+FOOTSTEP_LAYERS = {
+    "grass": [("character.footstep_grass_transient", 0.0), ("character.footstep_grass_body", 0.0), ("character.footstep_grass_texture", 0.0), ("character.footstep_grass_texture_high", 0.005)],
+    "stone": [("character.footstep_stone_transient", 0.0), ("character.footstep_stone_body", 0.0), ("character.footstep_stone_texture", 0.0), ("character.footstep_stone_grit", 0.012), ("character.footstep_stone_grit2", 0.032), ("character.footstep_stone_grit3", 0.055)],
+    "asphalt": [("character.footstep_stone_transient", 0.0), ("character.footstep_stone_body", 0.0), ("character.footstep_stone_texture", 0.0), ("character.footstep_stone_grit", 0.012), ("character.footstep_stone_grit2", 0.032), ("character.footstep_stone_grit3", 0.055)],
+    "metal": [("character.footstep_metal", 0.0)],
+}
+
 def _preset_footstep(surface="grass"):
     p = Patch(id=f"character.footstep_{surface}", category="sfx", duration=0.18, polyphony=12)
     p.tags = ["movement","footstep",surface]
@@ -426,8 +453,18 @@ BUILTIN_PRESETS = {
     "character.jump": _preset_jump(),
     "character.jump_soft": _preset_jump(brightness=0.5, pitch=0.9),
     "character.footstep_grass": _preset_footstep("grass"),
+    "character.footstep_grass_transient": _preset_footstep_layer("character.footstep_grass_transient", "noise", "lowpass", 4000, 0.7, 0.01, 0.02, 0.02, 0.05, [0.15, 0.25]),
+    "character.footstep_grass_body": _preset_footstep_layer("character.footstep_grass_body", "sine", "lowpass", 110, 0.7, 0.005, 0.08, 0.03, 0.12, [0.45, 0.65]),
+    "character.footstep_grass_texture": _preset_footstep_layer("character.footstep_grass_texture", "noise", "bandpass", 3000, 0.8, 0.01, 0.14, 0.04, 0.20, [0.45, 0.65]),
+    "character.footstep_grass_texture_high": _preset_footstep_layer("character.footstep_grass_texture_high", "noise", "highpass", 5000, 0.7, 0.02, 0.12, 0.03, 0.16, [0.15, 0.25]),
     "character.footstep_metal": _preset_footstep("metal"),
     "character.footstep_stone": _preset_footstep("stone"),
+    "character.footstep_stone_transient": _preset_footstep_layer("character.footstep_stone_transient", "noise", "lowpass", 6000, 0.7, 0.001, 0.02, 0.01, 0.04, [0.75, 1.0]),
+    "character.footstep_stone_body": _preset_footstep_layer("character.footstep_stone_body", "sine", "lowpass", 180, 0.7, 0.002, 0.06, 0.02, 0.09, [0.55, 0.75]),
+    "character.footstep_stone_texture": _preset_footstep_layer("character.footstep_stone_texture", "noise", "bandpass", 1800, 1.5, 0.002, 0.05, 0.02, 0.08, [0.35, 0.55]),
+    "character.footstep_stone_grit": _preset_footstep_layer("character.footstep_stone_grit", "noise", "highpass", 4000, 0.7, 0.001, 0.01, 0.01, 0.03, [0.12, 0.22]),
+    "character.footstep_stone_grit2": _preset_footstep_layer("character.footstep_stone_grit2", "noise", "highpass", 4200, 0.7, 0.001, 0.01, 0.01, 0.03, [0.12, 0.22]),
+    "character.footstep_stone_grit3": _preset_footstep_layer("character.footstep_stone_grit3", "noise", "highpass", 3800, 0.7, 0.001, 0.01, 0.01, 0.03, [0.12, 0.22]),
     "weapon.laser_01": _preset_laser(),
     "weapon.plasma_bolt": _preset_laser(),
     "weapon.explosion_large": _preset_explosion(),
@@ -589,6 +626,21 @@ class AudioEngine:
         if quality:
             self.quality = quality
             self.profile = QUALITY_PROFILES.get(quality, self.profile)
+
+    def clear_buffer_caches(self):
+        # Bust all cached audio buffers. Call when sample rate, quality,
+        # or global sound parameters change. Next play rebuilds each cache once.
+        try:
+            if hasattr(self, "_shared_noise_by_kind"):
+                self._shared_noise_by_kind.clear()
+            if hasattr(self, "_reverb_cache"):
+                self._reverb_cache.clear()
+            if hasattr(self, "_waveshaper_cache"):
+                self._waveshaper_cache.clear()
+            self._shared_noise_rate = 0
+            self._reverb_rate = 0
+        except Exception:
+            pass
 
     def resume(self):
         ctx = self._ensure_context()
@@ -860,38 +912,50 @@ class AudioEngine:
                         graph_nodes[nid] = o
                         nodes[nid] = o
                     elif ntype == "noise":
-                        # create buffer source with noise
-                        kind = g.get("kind","white")
-                        buf_len = int(ctx.sampleRate * (patch.duration * duration_scale + 0.2))
-                        if buf_len < 128:
-                            buf_len = 128
-                        # create buffer
-                        audio_buf = ctx.createBuffer(1, buf_len, ctx.sampleRate)
-                        channel = audio_buf.getChannelData(0)
-                        # generate noise
-                        # white
-                        if kind == "white":
-                            for i in range(buf_len):
-                                channel[i] = rng.uniform(-1,1)
-                        elif kind == "pink":
-                            # simple pink approx: one-pole lowpass on white
-                            b0=b1=b2=0
-                            for i in range(buf_len):
-                                white = rng.uniform(-1,1)
-                                b0 = 0.99886*b0 + white*0.0555179
-                                b1 = 0.99332*b1 + white*0.0750759
-                                b2 = 0.96900*b2 + white*0.1538520
-                                channel[i] = (b0+b1+b2+white*0.5362)*0.11
-                        else: # brown
-                            last = 0
-                            for i in range(buf_len):
-                                white = rng.uniform(-1,1)
-                                last = last + white*0.02
-                                last = max(-1,min(1,last))
-                                channel[i] = last*3.5
+                        kind = g.get("kind", "white")
+                        cache = getattr(self, "_shared_noise_by_kind", None)
+                        if cache is None:
+                            cache = {}
+                            self._shared_noise_by_kind = cache
+                            self._shared_noise_rate = ctx.sampleRate
+                        if getattr(self, "_shared_noise_rate", ctx.sampleRate) != ctx.sampleRate:
+                            cache.clear()
+                            self._shared_noise_rate = ctx.sampleRate
+                        key = (kind, ctx.sampleRate)
+                        shared_buf = cache.get(key)
+                        if shared_buf is None:
+                            shared_len = 8192
+                            shared_buf = ctx.createBuffer(1, shared_len, ctx.sampleRate)
+                            ch = shared_buf.getChannelData(0)
+                            if kind == "pink":
+                                b0 = b1 = b2 = 0
+                                for i in range(shared_len):
+                                    white = rng.uniform(-1, 1)
+                                    b0 = 0.99886*b0 + white*0.0555179
+                                    b1 = 0.99332*b1 + white*0.0750759
+                                    b2 = 0.96900*b2 + white*0.1538520
+                                    ch[i] = (b0+b1+b2+white*0.5362)*0.11
+                            elif kind == "brown":
+                                last = 0
+                                for i in range(shared_len):
+                                    white = rng.uniform(-1, 1)
+                                    last = last + white*0.02
+                                    if last > 1:
+                                        last = 1
+                                    if last < -1:
+                                        last = -1
+                                    ch[i] = last*3.5
+                            else:
+                                for i in range(shared_len):
+                                    ch[i] = rng.uniform(-1, 1)
+                            cache[key] = shared_buf
                         src = ctx.createBufferSource()
-                        src.buffer = audio_buf
-                        src.loop = False
+                        src.buffer = shared_buf
+                        src.loop = True
+                        try:
+                            src.playbackRate.value = rng.uniform(0.8, 1.2)
+                        except Exception:
+                            pass
                         graph_nodes[nid] = src
                         nodes[nid] = src
                     elif ntype == "biquad":
@@ -920,13 +984,20 @@ class AudioEngine:
                     elif ntype == "waveshaper":
                         ws = ctx.createWaveShaper()
                         amt = float(g.get("amount",20))
-                        # simple distortion curve
-                        n_samples = 44100
-                        curve = window.Float32Array.new(n_samples)
-                        deg = 3.14159265
-                        for i in range(n_samples):
-                            x = i*2/n_samples -1
-                            curve[i] = (3+amt)*x*20*deg/(3.14159 + amt*abs(x))
+                        cache = getattr(self, "_waveshaper_cache", None)
+                        if cache is None:
+                            cache = {}
+                            self._waveshaper_cache = cache
+                        key = round(amt, 2)
+                        curve = cache.get(key)
+                        if curve is None:
+                            n_samples = 44100
+                            curve = window.Float32Array.new(n_samples)
+                            deg = 3.14159265
+                            for i in range(n_samples):
+                                x = i*2/n_samples -1
+                                curve[i] = (3+amt)*x*20*deg/(3.14159 + amt*abs(x))
+                            cache[key] = curve
                         ws.curve = curve
                         ws.oversample = g.get("oversample","2x")
                         graph_nodes[nid] = ws
@@ -944,9 +1015,7 @@ class AudioEngine:
                             fb.connect(d)
                             nodes[nid+"_fb"] = fb
                     elif ntype == "reverb":
-                        # simple convolver with synthetic impulse if no IR
                         conv = ctx.createConvolver()
-                        # create impulse
                         decay = float(g.get("decay",1.5))
                         rate = ctx.sampleRate
                         length = int(rate*decay)
@@ -954,11 +1023,23 @@ class AudioEngine:
                             length=128
                         if length> rate*4:
                             length = int(rate*4)
-                        imp = ctx.createBuffer(2, length, rate)
-                        for ch in range(2):
-                            cd = imp.getChannelData(ch)
-                            for i in range(length):
-                                cd[i] = (rng.uniform(-1,1) * (1 - i/length) ** 2)
+                        cache = getattr(self, "_reverb_cache", None)
+                        if cache is None:
+                            cache = {}
+                            self._reverb_cache = cache
+                            self._reverb_rate = rate
+                        if getattr(self, "_reverb_rate", rate) != rate:
+                            cache.clear()
+                            self._reverb_rate = rate
+                        key = (rate, round(decay, 2), length)
+                        imp = cache.get(key)
+                        if imp is None:
+                            imp = ctx.createBuffer(2, length, rate)
+                            for ch in range(2):
+                                cd = imp.getChannelData(ch)
+                                for i in range(length):
+                                    cd[i] = (rng.uniform(-1,1) * (1 - i/length) ** 2)
+                            cache[key] = imp
                         conv.buffer = imp
                         graph_nodes[nid] = conv
                         nodes[nid] = conv
@@ -1270,9 +1351,14 @@ class AudioEngine:
                     continue
                 try:
                     if hasattr(node, "start"):
-                        # only if not already started (LFOs already started)
                         if "lfo" not in nid:
-                            node.start(start_at)
+                            try:
+                                if hasattr(node, "buffer") and getattr(node, "buffer", None) is not None:
+                                    node.start(start_at, rng.uniform(0, 0.12))
+                                else:
+                                    node.start(start_at)
+                            except Exception:
+                                node.start(start_at)
                             # schedule stop
                             node.stop(start_at + dur + rel + 0.1)
                 except Exception as e:
@@ -1509,6 +1595,10 @@ class SpatialSource:
         self.bus = bus
 
     def play(self, preset, **kw):
+        try:
+            kw.get("position", None)
+        except Exception:
+            kw = {}
         kw["position"] = self.position
         kw["spatial"] = True
         kw["bus"] = self.bus
@@ -1535,21 +1625,85 @@ class _SFX:
 
     def play(self, name, pitch=1.0, brightness=0.7, seed=None, **kw):
         eng = self._get_engine()
-        # map high-level params to low-level
-        params = kw.get("params", {})
+        params = {}
+        category = None
+        energy = None
+        try:
+            if kw is not None:
+                try:
+                    got = kw.get("params", {})
+                    if type(got) is dict:
+                        params = dict(got)
+                except Exception:
+                    params = {}
+                try:
+                    category = kw.get("category", None)
+                except Exception:
+                    category = None
+                try:
+                    energy = kw.get("energy", None)
+                except Exception:
+                    energy = None
+        except Exception:
+            params = {}
+            category = None
+            energy = None
         params["pitch"] = pitch
         params["brightness"] = brightness
-        if "intensity" not in params and "energy" in kw:
-            params["intensity"] = kw["energy"]
-        kw["params"] = params
-        if seed is not None:
-            kw["seed"] = seed
-        # category inference
-        if name.startswith("ui."):
-            kw.setdefault("category","ui")
-        elif name.startswith("character.") or name.startswith("footstep"):
-            kw.setdefault("category","sfx")
-        return eng.play(name, **kw)
+        if "intensity" not in params and energy is not None:
+            params["intensity"] = energy
+        if category is None:
+            if name.startswith("ui."):
+                category = "ui"
+            elif name.startswith("character.") or name.startswith("footstep"):
+                category = "sfx"
+        return eng.play(name, category=category, params=params, seed=seed)
+
+    def play_footstep(self, surface="grass", seed=None, speed=1.0, foot="left"):
+        eng = self._get_engine()
+        surf = surface
+        if surf in ("road", "path", "floor_stone", "floor_wood"):
+            surf = "stone"
+        elif surf not in FOOTSTEP_LAYERS:
+            surf = "grass"
+        layers = FOOTSTEP_LAYERS.get(surf, FOOTSTEP_LAYERS["grass"])
+        if seed is None:
+            try:
+                seed = eng.global_rng.randint(0, 2**31-1)
+            except Exception:
+                seed = 1
+        base_at = None
+        try:
+            ctx = eng._ensure_context()
+            if ctx is not None:
+                base_at = float(ctx.currentTime) + 0.01
+        except Exception:
+            base_at = None
+        pan = -0.18 if foot == "left" else 0.18
+        pitch_base = 1.0 + (0.04 if foot == "right" else -0.04)
+        try:
+            sp = float(speed)
+        except Exception:
+            sp = 1.0
+        if sp < 0.2:
+            sp = 0.2
+        if sp > 2.0:
+            sp = 2.0
+        intensity = 0.75 + 0.25 * sp
+        for i, item in enumerate(layers):
+            preset_id = item[0]
+            delay = item[1]
+            at = None
+            if base_at is not None:
+                at = base_at + float(delay)
+            inten = intensity
+            if "grit" in preset_id:
+                inten = intensity * 0.9
+            try:
+                eng.play(preset_id, category="sfx", params={"pitch": pitch_base, "intensity": inten, "pan": pan}, seed=int(seed) + i*101, at=at)
+            except Exception:
+                pass
+        return None
 
     def resume(self):
         return self._get_engine().resume()

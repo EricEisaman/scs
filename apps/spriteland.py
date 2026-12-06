@@ -516,22 +516,65 @@ async def _load_sheet(app):
     app.labStatus = "Sheets loaded. Charizard " + str(sheet_w) + "x" + str(sheet_h) + "."
 
 def _play_sound(app, preset, seed=1):
-    if not HAS_PROC_AUDIO or app.muted:
+    if not HAS_PROC_AUDIO:
+        return
+    if app.muted:
+        return
+    if app.sfx is None:
         return
     try:
-        if app.sfx is not None:
-            app.sfx.play(preset, seed=seed)
-    except Exception:
-        pass
+        app.sfx.play(preset, seed=seed)
+    except Exception as exc:
+        msg = ""
+        try:
+            msg = exc.message
+        except Exception:
+            msg = ""
+        if not msg:
+            try:
+                if exc.args:
+                    msg = str(exc.args[0])
+            except Exception:
+                msg = ""
+        if not msg:
+            msg = str(exc)
+        try:
+            WINDOW.console.log("AUDIO ERR detail", exc)
+            WINDOW.console.log("AUDIO ERR msg", msg)
+            try:
+                WINDOW.console.log("AUDIO ERR stack", exc.stack)
+            except Exception:
+                pass
+        except Exception:
+            pass
+        try:
+            WINDOW.console.log("AUDIO ERR", msg)
+        except Exception:
+            pass
 
 def _play_footstep(app):
+    if not HAS_PROC_AUDIO:
+        return
+    if app.muted:
+        return
+    if app.sfx is None:
+        return
     ground = app.world.actor_ground("player")
     if ground in ("road", "path", "floor_stone", "floor_wood"):
-        _play_sound(app, "character.footstep_stone", seed=app.stepCount)
-    elif ground == "quicksand":
-        _play_sound(app, "character.footstep_grass", seed=app.stepCount)
+        surface = "stone"
     else:
-        _play_sound(app, "character.footstep_grass", seed=app.stepCount)
+        surface = "grass"
+    foot = "left" if ((app.stepCount // 8) % 2 == 0) else "right"
+    try:
+        if hasattr(app.sfx, "play_footstep"):
+            app.sfx.play_footstep(surface, seed=app.stepCount, speed=1.0, foot=foot)
+        else:
+            _play_sound(app, "character.footstep_" + surface, seed=app.stepCount)
+    except Exception as exc:
+        try:
+            WINDOW.console.log("FOOTSTEP ERR", str(exc))
+        except Exception:
+            pass
 
 def set_shadow(app, show):
     app.showShadow = bool(show)
@@ -868,7 +911,7 @@ def redrawAll(app):
             sprite = app.npcSprites.get(npc_id, None)
             if sprite is not None:
                 spritesheet_ext.draw_sprite(sprite, draw_x, draw_y, dw, dh)
-            drawLabel(npc.label, sx, sy - base_dh // 2 - 2, fill=rgb(255, 255, 255), size=11, bold=True)
+            drawLabel(npc.label, sx, sy - base_dh // 2 - 14, fill=rgb(255, 255, 255), size=11, bold=True)
         player = app.world.get_actor("player")
         sx = player.x - app.cameraX
         sy = player.y - app.cameraY
