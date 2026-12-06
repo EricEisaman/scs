@@ -42,6 +42,8 @@ PIKACHU_URL = "apps/assets/pikachu-spritesheet.png"
 JIGGLYPUFF_URL = "apps/assets/jigglypuff-spritesheet.png"
 NPC_URLS = {"npc_1": PIKACHU_URL, "npc_2": JIGGLYPUFF_URL}
 BASE_FRAME = 32
+CHARACTER_SCALES = {"player": 3.0, "npc_1": 3.0, "npc_2": 3.0}
+CHARACTER_VISUAL_OFFSETS = {"player": (0, 0), "npc_1": (0, 0), "npc_2": (0, 0)}
 TILE = 70
 PLAYER_SPEED = 4
 PLAYER_RADIUS = 16
@@ -294,7 +296,7 @@ async def _load_sheet(app):
     app.sheet = sheet
     app.npcSheets = {}
     app.displayScales = {}
-    app.displayScales["player"] = DISPLAY_SCALE * (BASE_FRAME / sheet.frame_width)
+    app.displayScales["player"] = CHARACTER_SCALES["player"]
     first = "walk_down"
     app.sprite = spritesheet_ext.Sprite(sheet, first, app.stepsPerSecond)
     try:
@@ -315,7 +317,7 @@ async def _load_sheet(app):
             app.loading = False
             return
         app.npcSheets[npc_id] = npc_sheet
-        app.displayScales[npc_id] = DISPLAY_SCALE * (BASE_FRAME / npc_sheet.frame_width)
+        app.displayScales[npc_id] = CHARACTER_SCALES[npc_id]
         sprite = spritesheet_ext.Sprite(npc_sheet, first, app.stepsPerSecond)
         try:
             sprite.pause()
@@ -659,23 +661,33 @@ def redrawAll(app):
             sy = npc.y - app.cameraY
             npc_sheet = app.npcSheets.get(npc_id, app.sheet)
             npc_scale = app.displayScales.get(npc_id, DISPLAY_SCALE)
+            base_dw = BASE_FRAME * DISPLAY_SCALE
+            base_dh = BASE_FRAME * DISPLAY_SCALE
             dw = npc_sheet.frame_width * npc_scale
             dh = npc_sheet.frame_height * npc_scale
             center_y = sy - dh // 2 + 8
-            _draw_shadow(app, sx, sy, dw)
+            off_x, off_y = CHARACTER_VISUAL_OFFSETS.get(npc_id, (0, 0))
+            draw_x = sx - off_x * npc_scale
+            draw_y = center_y - off_y * npc_scale
+            _draw_shadow(app, sx, sy, base_dw)
             sprite = app.npcSprites.get(npc_id, None)
             if sprite is not None:
-                spritesheet_ext.draw_sprite(sprite, sx, center_y, dw, dh)
-            drawLabel(npc.label, sx, center_y - dh // 2 - 10, fill=rgb(255, 255, 255), size=11, bold=True)
+                spritesheet_ext.draw_sprite(sprite, draw_x, draw_y, dw, dh)
+            drawLabel(npc.label, sx, sy - base_dh // 2 - 2, fill=rgb(255, 255, 255), size=11, bold=True)
         player = app.world.get_actor("player")
         sx = player.x - app.cameraX
         sy = player.y - app.cameraY
         player_scale = app.displayScales.get("player", DISPLAY_SCALE)
+        base_dw = BASE_FRAME * DISPLAY_SCALE
+        base_dh = BASE_FRAME * DISPLAY_SCALE
         dw = app.sheet.frame_width * player_scale
         dh = app.sheet.frame_height * player_scale
         center_y = sy - dh // 2 + 8
-        _draw_shadow(app, sx, sy, dw)
-        spritesheet_ext.draw_sprite(app.sprite, sx, center_y, dw, dh)
+        off_x, off_y = CHARACTER_VISUAL_OFFSETS.get("player", (0, 0))
+        draw_x = sx - off_x * player_scale
+        draw_y = center_y - off_y * player_scale
+        _draw_shadow(app, sx, sy, base_dw)
+        spritesheet_ext.draw_sprite(app.sprite, draw_x, draw_y, dw, dh)
     if app.loading:
         drawLabel("Loading sheet.", 525, 350, fill="white", size=22, bold=True)
     if len(app.labErrors) > 0:
