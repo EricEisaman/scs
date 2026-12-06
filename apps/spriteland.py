@@ -10,9 +10,7 @@ Campfires warm the player. Quicksand drains stamina. Rock walls,
 buildings, trees, bushes, and hedges block movement. Water blocks
 movement. Roads and paths are open ground.
 
-Controls: WASD or arrows to move, click ground to set a move target,
-H for help, M to mute, R to reset to the village start. Animations
-change only on key or click. No autoswitch.
+Animations change only on key or click. No autoswitch.
 
 There are no timeouts. Movement is driven by onStep. Triggers fire
 from onStep after a move. Three sheet URLs, one shared load path, one audio path.
@@ -23,6 +21,12 @@ from scs import *
 from browser import window, document, aio
 import extensions.spritesheet as spritesheet_ext
 import extensions.spritescene as spritescene_ext
+try:
+    import extensions.pathfinding_2d as pathfinding_ext
+    HAS_PATHFINDING = True
+except Exception:
+    HAS_PATHFINDING = False
+    pathfinding_ext = None
 
 try:
     import extensions.proc_audio as pa
@@ -208,6 +212,40 @@ def _stand(app, sprite):
         sprite.jump_to_position(0)
     except Exception:
         pass
+
+
+def _set_move_path(app, world_x, world_y):
+    app.moveTarget = (world_x, world_y)
+    app.movePath = []
+    if not HAS_PATHFINDING:
+        return
+    try:
+        scene = app.world.current_scene()
+        player = app.world.get_actor("player")
+        start = (int(player.x // TILE), int(player.y // TILE))
+        goal = (int(world_x // TILE), int(world_y // TILE))
+        if start == goal:
+            return
+        grid = pathfinding_ext.from_spritescene(scene)
+        if grid.is_blocked(goal):
+            app.message = "Blocked."
+            app.moveTarget = None
+            app.movePath = []
+            return
+        result = grid.find_path(start, goal)
+        if not result.found:
+            app.message = "No path. Blocked."
+            app.moveTarget = None
+            app.movePath = []
+            return
+        centers = grid.path_centers(result.path[1:])
+        centers.append((world_x, world_y))
+        app.movePath = centers
+        app.moveTarget = (world_x, world_y)
+    except Exception as exc:
+        _debug("[spriteland] pathfinding failed: " + str(exc))
+        app.movePath = []
+        app.moveTarget = (world_x, world_y)
 
 
 def _trigger_ready(app, actor_id, kind):
@@ -608,6 +646,7 @@ def onAppStart(app):
     app.cameraY = 315
     app.heldKeys = set()
     app.moveTarget = None
+    app.movePath = []
     app.sheet = None
     app.sprite = None
     app.npcSprites = {}
@@ -616,10 +655,12 @@ def onAppStart(app):
     app.loading = False
     app.labStatus = "Loading sheet."
     app.labErrors = []
-    app.message = "Walk with WASD or arrows. Click ground to move. Step on a door to enter."
+    app.message = "Press H for help."
     app.muted = False
     app.showShadow = True
     app.showHelp = False
+    app.showPath = True
+    app.showTarget = True
     app.sceneName = "village"
     app.npcDirs = {"npc_1": (1, 0), "npc_2": (-1, 0)}
     app.npcSteps = {"npc_1": 0, "npc_2": 0}
@@ -664,6 +705,14 @@ def onKeyPress(app, key):
     if k == "h":
         app.showHelp = not app.showHelp
         return
+    if k == "p":
+        app.showPath = not getattr(app, "showPath", True)
+        app.message = "Path shown." if app.showPath else "Path hidden."
+        return
+    if k == "t":
+        app.showTarget = not getattr(app, "showTarget", True)
+        app.message = "Target shown." if app.showTarget else "Target hidden."
+        return
     if k == "m":
         app.muted = not app.muted
         app.message = "Muted." if app.muted else "Sound on."
@@ -707,6 +756,7 @@ def onStep(app):
     moved = False
     if dx != 0 or dy != 0:
         app.moveTarget = None
+        app.movePath = []
         step = PLAYER_SPEED
         if dx != 0 and dy != 0:
             step = 3
@@ -726,7 +776,10 @@ def onStep(app):
         if app.stepCount % 8 == 0:
             _play_footstep(app)
     elif app.moveTarget is not None:
-        target_x, target_y = app.moveTarget
+        if getattr(app, "movePath", None) and len(app.movePath) > 0:
+            target_x, target_y = app.movePath[0]
+        else:
+            target_x, target_y = app.moveTarget
         player = app.world.get_actor("player")
         diff_x = target_x - player.x
         diff_y = target_y - player.y
@@ -736,10 +789,18 @@ def onStep(app):
             player = app.world.get_actor("player")
             app.playerX = player.x
             app.playerY = player.y
-            app.moveTarget = None
-            if was_moving:
-                _stand(app, app.sprite)
-                app._wasMoving = False
+            if getattr(app, "movePath", None) and len(app.movePath) > 0:
+                app.movePath.pop(0)
+                if len(app.movePath) == 0:
+                    app.moveTarget = None
+                    if was_moving:
+                        _stand(app, app.sprite)
+                        app._wasMoving = False
+            else:
+                app.moveTarget = None
+                if was_moving:
+                    _stand(app, app.sprite)
+                    app._wasMoving = False
         else:
             step_x = int(diff_x / dist * PLAYER_SPEED)
             step_y = int(diff_y / dist * PLAYER_SPEED)
@@ -840,7 +901,7 @@ def onMousePress(app, x, y):
         return
     world_x = x + app.cameraX
     world_y = y + app.cameraY
-    app.moveTarget = (world_x, world_y)
+    _set_move_path(app, world_x, world_y)
 
 def _draw_hud(app):
     drawRect(0, 0, APP_WIDTH, 56, fill=rgb(10, 12, 16), align="topLeft")
@@ -870,6 +931,7 @@ def _draw_help(app):
         "Water, walls, trees, bushes, hedges block you.",
         "Roads and paths are open.",
         "H: help. M: mute. O or 0: shadow on/off. R: reset to village. Space: pause.",
+        "P: show or hide path. T: show or hide target.",
         "Click HELP again to close.",
     ]
     y = 190
@@ -883,7 +945,10 @@ def redrawAll(app):
         return
     scene = app.world.current_scene()
     app.world.draw_scene(scene.name, app.cameraX, app.cameraY, APP_WIDTH, APP_HEIGHT)
-    if app.moveTarget is not None:
+    if getattr(app, "showPath", True) and getattr(app, "movePath", None):
+        for px, py in app.movePath[:-1]:
+            drawCircle(px - app.cameraX, py - app.cameraY, 4, fill=SCENE_STYLES["hud"]["move_target"])
+    if getattr(app, "showTarget", True) and app.moveTarget is not None:
         tx, ty = app.moveTarget
         drawCircle(tx - app.cameraX, ty - app.cameraY, 10, fill=None, border=SCENE_STYLES["hud"]["move_target"], borderWidth=3)
         drawCircle(tx - app.cameraX, ty - app.cameraY, 3, fill=SCENE_STYLES["hud"]["move_target"])
