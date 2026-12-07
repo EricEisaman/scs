@@ -85,19 +85,6 @@ See [REPOSITORY_OVERVIEW.md](REPOSITORY_OVERVIEW.md#recent-optimizations-novembe
 
 ---
 
-## New Interactive Labs
-
-SCS now pairs its CMU Graphics runtime with focused visual and scientific-computing experiences:
-
-| Lab | Explore |
-| --- | --- |
-| [Nonlinear Solver](https://ericeisaman.github.io/scs/?app=linear_solver) | Solve nonlinear equation systems with SciPy's `optimize.root`. |
-| [ODE Solver](https://ericeisaman.github.io/scs/?app=ode) | Integrate and animate six physics, mechanics, and chemistry ODE presets with SciPy. |
-| [Eigenvectors](https://ericeisaman.github.io/scs/?app=eigenvalue) | See how stretch, shear, rotation, and reflection transform vectors and eigenvector spans. |
-| [Image Processing](https://ericeisaman.github.io/scs/?app=image_processing) | Apply Gaussian filtering, Sobel edges, and binary morphology to an image. |
-
-Brython remains the rendering runtime. SciPy computations run in an optional Pyodide worker; the ODE lab animates successfully returned samples locally in Brython. The reusable `extensions.file_loader` handles local image files and image URLs.
-
 ### What is this?
 
 SCS is a drop-in browser runtime for CMU Graphics / `cmu_graphics` coursework. You write the same `onAppStart`, `onStep`, `redrawAll`, `onMousePress` code you would in CMU Academy, and it runs on an HTML canvas via Brython.
