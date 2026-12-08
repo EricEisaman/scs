@@ -156,7 +156,7 @@ class WaInput(WaComponent):
         self.placeholder=placeholder; self.label=label; self.value=value; self.hint=""
     def draw(self):
         if self.label:
-            _drawLabel(self.label,self.x,self.y-8,size=11,fill=WaTheme.colors["dark"]["subtext"],bold=True,align="left-top")
+            _drawLabel(self.label,self.x,self.y-18,size=11,fill=WaTheme.colors["dark"]["subtext"],bold=True,align="left-top")
         fill=WaTheme.colors["dark"]["input"]
         border=WaTheme.colors["dark"]["border"]
         if self.focused: border=WaTheme.variant_fill("brand")
@@ -229,7 +229,7 @@ class WaSelect(WaComponent):
         self.options=options or []; self.value=value or (self.options[0] if self.options else ""); self.label=label; self.expanded=False
     def draw(self):
         if self.label:
-            _drawLabel(self.label,self.x,self.y-8,size=11,fill=WaTheme.colors["dark"]["subtext"],bold=True,align="left-top")
+            _drawLabel(self.label,self.x,self.y-18,size=11,fill=WaTheme.colors["dark"]["subtext"],bold=True,align="left-top")
         _drawRect(self.x,self.y,self.w,32,fill=WaTheme.colors["dark"]["input"],border=WaTheme.colors["dark"]["border"],borderWidth=1,roundness=10)
         _drawLabel(self.value+" ▾",self.x+10,self.y+16,size=12,fill=WaTheme.colors["dark"]["text"],align="left-top")
     def drawOverlay(self):
@@ -256,10 +256,16 @@ class WaTextarea(WaComponent):
         self.placeholder=placeholder; self.value=value; self.label=label
     def draw(self):
         if self.label:
-            _drawLabel(self.label,self.x,self.y-8,size=11,fill=WaTheme.colors["dark"]["subtext"],bold=True,align="left-top")
-        _drawRect(self.x,self.y,self.w,self.h,fill=WaTheme.colors["dark"]["input"],border=WaTheme.colors["dark"]["border"],borderWidth=1,roundness=10)
+            _drawLabel(self.label,self.x,self.y-18,size=11,fill=WaTheme.colors["dark"]["subtext"],bold=True,align="left-top")
+        fill=WaTheme.colors["dark"]["input"]
+        border=WaTheme.colors["dark"]["border"]
+        if self.focused: border=WaTheme.variant_fill("brand")
+        _drawRect(self.x,self.y,self.w,self.h,fill=fill,border=border,borderWidth=1.2 if self.focused else 1,roundness=10)
         txt=self.value if self.value else self.placeholder
-        _drawLabel(txt,self.x+10,self.y+14,size=11,fill=WaTheme.colors["dark"]["text"],align="left-top")
+        col=WaTheme.colors["dark"]["text"] if self.value else WaTheme.colors["dark"]["subtext"]
+        lines=str(txt).split("\n")
+        for i, line in enumerate(lines[:4]):
+            _drawLabel(line,self.x+10,self.y+14+i*14,size=11,fill=col,align="left-top")
 
 class WaProgressBar(WaComponent):
     def __init__(self,x,y,w=200,h=8,value=0.5,variant="brand"):
