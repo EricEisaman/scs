@@ -172,58 +172,15 @@ class SceneLayout(object):
             raise LayoutError("Char %r has no legend entry." % (ch,))
         return self.dynamics_for_kind(self.legend[ch])
 
-    def placements(self):
-        visited = set()
-        out = []
-        for ty in range(self.height()):
-            for tx in range(self.width()):
-                if (tx, ty) in visited:
-                    continue
-                ch = self.char_at(tx, ty)
-                kind = self.legend[ch]
-                if kind == "ground":
-                    visited.add((tx, ty))
-                    continue
-                if kind in RECT_KINDS:
-                    w = 0
-                    while tx + w < self.width() and self.char_at(tx + w, ty) == ch:
-                        w += 1
-                    h = 1
-                    while ty + h < self.height():
-                        ok = True
-                        for dx in range(w):
-                            if self.char_at(tx + dx, ty + h) != ch:
-                                ok = False
-                                break
-                        if not ok:
-                            break
-                        h += 1
-                    for dy in range(h):
-                        for dx in range(w):
-                            visited.add((tx + dx, ty + dy))
-                    out.append({
-                        "kind": kind,
-                        "char": ch,
-                        "tx": tx,
-                        "ty": ty,
-                        "w": w,
-                        "h": h,
-                        "label": kind,
-                        "dynamics": self.dynamics_for_kind(kind),
-                    })
-                else:
-                    visited.add((tx, ty))
-                    out.append({
-                        "kind": kind,
-                        "char": ch,
-                        "tx": tx,
-                        "ty": ty,
-                        "w": 1,
-                        "h": 1,
-                        "label": kind,
-                        "dynamics": self.dynamics_for_kind(kind),
-                    })
-        return out
+        def placements(self):
+            result = []
+            for ty, row in enumerate(self.rows):
+                for tx, ch in enumerate(row):
+                    kind = self.kind_at(tx, ty)
+                    if kind == "ground":
+                        continue
+                    result.append({"x": tx, "y": ty, "char": ch, "kind": kind})
+            return result
 
     def to_dict(self):
         return {

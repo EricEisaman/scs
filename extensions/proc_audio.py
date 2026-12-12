@@ -428,7 +428,7 @@ def _preset_wind():
     p.tags = ["nature","wind","ambient","loop"]
     p.meta["loop"] = True
     p.graph = [
-        {"id":"noise","type":"noise","kind":"pink"},
+        {"id":"noise","type":"noise","kind":"blast-1"},
         {"id":"filter","type":"biquad","mode":"bandpass","frequency":800,"q":0.5},
         {"id":"lfo","type":"lfo","wave":"sine","frequency":0.2,"amount":300,"target":"filter.frequency"},
         {"id":"amp","type":"adsr","attack":1.5,"decay":0.5,"sustain":0.7,"release":1.0}
@@ -927,7 +927,7 @@ class AudioEngine:
                             shared_len = 8192
                             shared_buf = ctx.createBuffer(1, shared_len, ctx.sampleRate)
                             ch = shared_buf.getChannelData(0)
-                            if kind == "pink":
+                            if kind == "blast-1":
                                 b0 = b1 = b2 = 0
                                 for i in range(shared_len):
                                     white = rng.uniform(-1, 1)
@@ -1743,7 +1743,7 @@ class SeededNoiseProcessor extends AudioWorkletProcessor {
     for(let i=0;i<out.length;i++){
       let white = this.xorshift()*2-1;
       if(this.kind==='white'){ out[i]=white; }
-      else if(this.kind==='pink'){
+      else if(this.kind==='blast-1'){
         this.b0=0.99886*this.b0 + white*0.0555179;
         this.b1=0.99332*this.b1 + white*0.0750759;
         this.b2=0.96900*this.b2 + white*0.1538520;

@@ -269,11 +269,11 @@ class TowerDefenseAudio:
     def wall_destroy(self, seed=None):
         return self.play("weapon.explosion_large", pitch=0.8, brightness=0.7, volume=0.8, seed=seed)
 
-    def missile_fire(self, kind="pink", seed=None):
+    def missile_fire(self, kind="blast-1", seed=None):
         _require_str(kind, "kind")
-        if kind == "pink":
+        if kind == "blast-1":
             return self.play("weapon.laser_01", pitch=1.2, brightness=0.9, volume=0.6, seed=seed)
-        if kind == "blue":
+        if kind == "blast-2":
             return self.play("weapon.plasma_bolt", pitch=0.9, brightness=0.8, volume=0.5, seed=seed)
         raise TowerAudioError("Missile kind must be pink or blue, got " + kind + ".", code="bad_metadata")
 
@@ -310,6 +310,34 @@ class TowerDefenseAudio:
 
     def wave_clear(self, seed=None):
         return self.play("ui.coin_pickup", pitch=1.5, brightness=0.9, volume=0.7, seed=seed)
+
+    def bloon_pop(self, seed=None):
+        return self.play("weapon.explosion_small", pitch=1.4, brightness=0.8, volume=0.5, seed=seed)
+
+    def cash_earn(self, seed=None):
+        return self.play("ui.coin_pickup", pitch=1.2, brightness=0.9, volume=0.5, seed=seed)
+
+    def tower_place(self, seed=None):
+        return self.play("ui.confirm", pitch=1.0, brightness=0.8, volume=0.6, seed=seed)
+
+    def tower_upgrade(self, seed=None):
+        return self.play("ui.confirm", pitch=1.3, brightness=0.9, volume=0.6, seed=seed)
+
+    def tower_sell(self, seed=None):
+        return self.play("ui.coin_pickup", pitch=0.8, brightness=0.8, volume=0.6, seed=seed)
+
+    def bloon_leak(self, seed=None):
+        return self.play("weapon.explosion_large", pitch=0.7, brightness=0.6, volume=0.8, seed=seed)
+
+    def tower_shot(self, damage_type="sharp", seed=None):
+        _require_str(damage_type, "damage_type")
+        if damage_type == "sharp":
+            return self.play("weapon.laser_01", pitch=1.1, brightness=0.8, volume=0.5, seed=seed)
+        if damage_type == "bomb":
+            return self.play("weapon.explosion_small", pitch=0.8, brightness=0.7, volume=0.6, seed=seed)
+        if damage_type == "freeze":
+            return self.play("weapon.plasma_bolt", pitch=1.3, brightness=0.8, volume=0.5, seed=seed)
+        raise TowerAudioError("Tower damage_type must be sharp, bomb, or freeze, got " + damage_type + ".", code="bad_metadata")
 
     def game_start(self):
         return self.opening_theme()

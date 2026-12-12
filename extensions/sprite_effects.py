@@ -6,8 +6,8 @@ game rules, no scoring, and no audio. The app decides when to spawn
 an effect and what a collision means.
 
 Measured sheet sizes, verified in apps/assets:
-  blue-blast.png 32x288, 1 col by 9 rows, 32x32 frames
-  pink-blast.png 32x288, 1 col by 9 rows, 32x32 frames
+  blast-2.png 224x32, 7 cols by 1 row, 32x32 frames
+  blast-1.png 512x64, 8 cols by 1 row, 64x64 frames
   explosion-effect-1.png 320x64, 5 cols by 1 row, 64x64 frames
   fire-effect.png 160x32, 5 cols by 1 row, 32x32 frames
 """
@@ -49,29 +49,29 @@ def _require_dict(value, name):
     return value
 
 SHEET_SPECS = {
-    "blue": {
-        "file_name": "blue-blast.png",
-        "sheet_width": 32,
-        "sheet_height": 288,
-        "cols": 1,
-        "rows": 9,
+    "blast-2": {
+        "file_name": "blast-2.png",
+        "sheet_width": 224,
+        "sheet_height": 32,
+        "cols": 7,
+        "rows": 1,
         "frame_width": 32,
         "frame_height": 32,
         "animation": "fly",
-        "frames": [0, 1, 2, 3, 4, 5, 6, 7, 8],
+        "frames": [0, 1, 2, 3, 4, 5, 6],
         "fps": 12,
         "loop": True,
     },
-    "pink": {
-        "file_name": "pink-blast.png",
-        "sheet_width": 32,
-        "sheet_height": 288,
-        "cols": 1,
-        "rows": 9,
-        "frame_width": 32,
-        "frame_height": 32,
+    "blast-1": {
+        "file_name": "blast-1.png",
+        "sheet_width": 512,
+        "sheet_height": 64,
+        "cols": 8,
+        "rows": 1,
+        "frame_width": 64,
+        "frame_height": 64,
         "animation": "fly",
-        "frames": [0, 1, 2, 3, 4, 5, 6, 7, 8],
+        "frames": [0, 1, 2, 3, 4, 5, 6, 7],
         "fps": 12,
         "loop": True,
     },
@@ -111,12 +111,12 @@ async def load_effect_sheets(asset_urls):
     Raises EffectError when a sheet size does not match the measured spec.
     """
     _require_dict(asset_urls, "asset_urls")
-    for key in ["blue", "pink", "explosion", "fire"]:
+    for key in ["blast-2", "blast-1", "explosion", "fire"]:
         if key not in asset_urls:
             raise EffectError("asset_urls is missing " + key + ".", code="bad_metadata")
         _require_str(asset_urls[key], "asset_urls[" + key + "]")
     sheets = {}
-    for key in ["blue", "pink", "explosion", "fire"]:
+    for key in ["blast-2", "blast-1", "explosion", "fire"]:
         spec = SHEET_SPECS[key]
         url = asset_urls[key]
         sheet_w, sheet_h = await spritesheet_ext.measure_url(url)
@@ -151,17 +151,7 @@ async def load_effect_sheets(asset_urls):
 
 class Missile:
     """One missile shot. The blast art points up, so draw rotates it."""
-
-    def __init__(self, kind, sheet, x, y, vx, vy, damage, owner, width=32, height=32, radius=12, life_ticks=180, ticks_per_frame=2):
-        _require_str(kind, "kind")
-        if kind not in ("blue", "pink"):
-            raise EffectError("Missile kind must be blue or pink, got " + kind + ".", code="bad_metadata")
-        _require_number(x, "x")
-        _require_number(y, "y")
-        _require_number(vx, "vx")
-        _require_number(vy, "vy")
-        _require_int(damage, "damage")
-        _require_str(owner, "owner")
+    def __init__(self, kind, sheet, x, y, vx, vy, damage, owner, life_ticks=180):
         self.kind = kind
         self.sheet = sheet
         self.x = float(x)
@@ -170,48 +160,28 @@ class Missile:
         self.vy = float(vy)
         self.damage = damage
         self.owner = owner
-        self.width = _require_positive_number(width, "width")
-        self.height = _require_positive_number(height, "height")
-        self.radius = _require_positive_number(radius, "radius")
-        self.life_ticks = _require_int(life_ticks, "life_ticks")
-        self.ticks_per_frame = _require_int(ticks_per_frame, "ticks_per_frame")
-        self.frames = [0, 1, 2, 3, 4, 5, 6, 7, 8]
-        self.age = 0
+        self.life_ticks = life_ticks
+        self.tick = 0
         self.alive = True
-        self.angle_degrees = math.degrees(math.atan2(self.vy, self.vx)) + 90.0
-
+        self.hit_ids = set()
+        if kind == "blast-1":
+            self.width = 64
+            self.height = 64
+            self.num_frames = 8
+        else:
+            self.width = 32
+            self.height = 32
+            self.num_frames = 7
+        import math as _math
+        self.angle_degrees = _math.degrees(_math.atan2(float(vy), float(vx))) + 90.0
     def frame_index(self):
-        step = self.age // self.ticks_per_frame
-        return self.frames[step % len(self.frames)]
-
+        return int(self.tick % self.num_frames)
     def update(self):
-        if not self.alive:
-            return
-        self.age += 1
+        self.tick += 1
         self.x += self.vx
         self.y += self.vy
-        self.life_ticks -= 1
-        if self.life_ticks <= 0:
+        if self.tick >= self.life_ticks:
             self.alive = False
-
-    def distance_to(self, ox, oy):
-        dx = self.x - float(ox)
-        dy = self.y - float(oy)
-        return math.sqrt(dx * dx + dy * dy)
-
-    def to_dict(self):
-        return {
-            "kind": self.kind,
-            "x": self.x,
-            "y": self.y,
-            "vx": self.vx,
-            "vy": self.vy,
-            "damage": self.damage,
-            "owner": self.owner,
-            "age": self.age,
-            "alive": self.alive,
-            "frame_index": self.frame_index(),
-        }
 
 class Explosion:
     """One-shot explosion. Dead after the 5 frame burst plays once."""
@@ -289,7 +259,7 @@ class EffectManager:
         self.fires = []
 
     def has_sheets(self):
-        for key in ["blue", "pink", "explosion", "fire"]:
+        for key in ["blast-2", "blast-1", "explosion", "fire"]:
             if key not in self.sheets:
                 return False
         return True
@@ -305,8 +275,8 @@ class EffectManager:
     def spawn_missile(self, kind, x, y, target_x, target_y, speed, damage, owner, life_ticks=180):
         self._require_sheets()
         _require_str(kind, "kind")
-        if kind not in ("blue", "pink"):
-            raise EffectError("Missile kind must be blue or pink, got " + kind + ".", code="bad_metadata")
+        if kind not in ("blast-1", "blast-2"):
+            raise EffectError("Missile kind must be blast-1 or blast-2, got " + kind + ".", code="bad_metadata")
         _require_number(target_x, "target_x")
         _require_number(target_y, "target_y")
         _require_positive_number(speed, "speed")
@@ -325,8 +295,8 @@ class EffectManager:
     def spawn_missile_velocity(self, kind, x, y, vx, vy, damage, owner, life_ticks=180):
         self._require_sheets()
         _require_str(kind, "kind")
-        if kind not in ("blue", "pink"):
-            raise EffectError("Missile kind must be blue or pink, got " + kind + ".", code="bad_metadata")
+        if kind not in ("blast-1", "blast-2"):
+            raise EffectError("Missile kind must be blast-1 or blast-2, got " + kind + ".", code="bad_metadata")
         if float(vx) == 0 and float(vy) == 0:
             raise EffectError("Missile velocity must not be zero.", code="bad_metadata")
         missile = Missile(kind, self.sheets[kind], x, y, vx, vy, damage, owner, life_ticks=life_ticks)

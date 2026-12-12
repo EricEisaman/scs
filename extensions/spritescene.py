@@ -1152,6 +1152,10 @@ def _draw_element(scene, element, camera_x, camera_y):
     drawRect(left, top, width, height, fill=rgb(200, 200, 200), align="topLeft")
 
 def _draw_single_tile(kind, sx, sy, tile, element):
+    if tile == "road" or tile == "path" or kind == "road" or kind == "path":
+        drawRect(sx, sy, 70, 70, fill="tan", border="saddlebrown", borderWidth=2)
+        drawRect(sx + 4, sy + 4, 62, 62, fill="#D2B48C", border=None)
+        return
     if kind == "tree":
         drawRect(sx + tile // 2 - 6, sy + tile // 2 + 6, 12, 22, fill=rgb(110, 70, 35), align="topLeft")
         drawCircle(sx + tile // 2, sy + tile // 2 - 6, 26, fill=rgb(40, 110, 45))
@@ -1163,7 +1167,6 @@ def _draw_single_tile(kind, sx, sy, tile, element):
         drawCircle(sx + tile // 2, sy + tile // 2, 12, fill=rgb(255, 140, 30))
         return
     drawRect(sx, sy, tile, tile, fill=rgb(200, 200, 200), align="topLeft")
-
 def draw_scene(world, scene_name, camera_x, camera_y, view_w, view_h):
     """Draw one scene from a Spritescene manager."""
     if not isinstance(world, Spritescene):
