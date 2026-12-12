@@ -613,7 +613,34 @@ class Grid(object):
         small = dy if dx > dy else dx
         return self.min_cost * (big + (self.diagonal_cost - 1.0) * small)
 
-    def find_path(self, start, goal):
+    def _line_tiles(self, a, b):
+        a = _as_node(a, "a")
+        b = _as_node(b, "b")
+        if self.grid_type == "hex":
+            return hex_line(a, b, self.hex_coord)
+        x0, y0 = a
+        x1, y1 = b
+        dx = abs(x1 - x0)
+        dy = abs(y1 - y0)
+        sx = 1 if x0 < x1 else -1
+        sy = 1 if y0 < y1 else -1
+        err = dx - dy
+        x = x0
+        y = y0
+        out = [(x, y)]
+        while not (x == x1 and y == y1):
+            e2 = 2 * err
+            if e2 > -dy:
+                err -= dy
+                x += sx
+            if e2 < dx:
+                err += dx
+                y += sy
+            out.append((x, y))
+        return out
+
+    def find_path(self, start, goal, straight_line_first=False):
+        straight_line_first = _require_bool(straight_line_first, "straight_line_first")
         start = _as_node(start, "start")
         goal = _as_node(goal, "goal")
         start = self._normalize(start)
@@ -645,6 +672,25 @@ class Grid(object):
                 "Goal %r is blocked." % (goal,),
                 code="blocked_goal",
             )
+        if straight_line_first:
+            if self.has_line_of_sight(start, goal):
+                return PathResult([start, goal], float(self.heuristic(start, goal)), True, 0, start, goal)
+            line = self._line_tiles(start, goal)
+            mid = start
+            for _node in line[1:]:
+                if self.is_blocked(_node):
+                    break
+                if not self.has_line_of_sight(start, _node):
+                    break
+                mid = _node
+            if mid != start:
+                rest = self.find_path(mid, goal, straight_line_first=False)
+                if rest.found:
+                    _idx = line.index(mid)
+                    straight = line[:_idx + 1]
+                    combined = straight + rest.path[1:]
+                    total = float(len(straight) - 1) * float(self.default_cost) + float(rest.cost)
+                    return PathResult(combined, total, True, rest.visited, start, goal)
         open_heap = []
         counter = 0
         heapq.heappush(open_heap, (0.0, counter, start))
@@ -841,6 +887,14 @@ def find_path(grid, start, goal):
 
 def a_star(grid, start, goal):
     return find_path(grid, start, goal)
+
+def find_path_straight_first(grid, start, goal):
+    if not isinstance(grid, Grid):
+        raise PathfindingError(
+            "find_path_straight_first needs a Grid, got %r." % (grid,),
+            code="bad_metadata",
+        )
+    return grid.find_path(start, goal, straight_line_first=True)
 
 def from_spritescene(scene, cost_by_ground=None, default_cost=1.0, allow_diagonal=False, diagonal_cost=None, allow_corner_cut=False):
     if scene is None:
