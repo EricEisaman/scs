@@ -43,9 +43,6 @@ APPS = [
     {"id": "pacman", "label": "Pac-Man",
      "description": "Pac-Man clone",
      "app": "pacman"},
-    {"id": "spatial_audio", "label": "Spatial Audio",
-     "description": "3D Spatial Audio",
-     "app": "spatial_audio"},
     {"id": "tic_tac_toe", "label": "Tic Tac Toe",
      "description": "Yo yo, Tic Tac Toe!",
      "app": "tic_tac_toe"},
@@ -55,6 +52,9 @@ APPS = [
     {"id": "spriteland", "label": "SpriteLand",
      "description": "Sprites demo.",
      "app": "spriteland"},
+    {"id": "tower_defense", "label": "Tower Defense",
+     "description": "Simple Tower Defense",
+     "app": "tower_defense"},
 ]
 
 THEME_CONFIG = {
