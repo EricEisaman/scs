@@ -100,34 +100,34 @@ REMATCH_RECT = (630, 18, 90, 32)
 EASY_RECT = (730, 18, 60, 32)
 MED_RECT = (800, 18, 70, 32)
 HARD_RECT = (880, 18, 60, 32)
-RECONNECT_RECT = (950, 18, 80, 32)
+RECONNECT_RECT = (950, 18, 74, 32)
 
 OWN_BOARD_X = 20
-OWN_BOARD_Y = 88
+OWN_BOARD_Y = 98
 OWN_CELL = 52
 OWN_BOARD_W = 468
 OWN_BOARD_H = 468
 
 OPP_BOARD_X = 520
-OPP_BOARD_Y = 88
+OPP_BOARD_Y = 98
 OPP_CELL = 28
 OPP_BOARD_W = 252
 OPP_BOARD_H = 252
 
 OPP_PANEL_X = 800
-OPP_PANEL_Y = 88
+OPP_PANEL_Y = 98
 OPP_PANEL_W = 230
 OPP_PANEL_H = 252
 
-NUM_PAD_Y = 570
-NOTES_RECT = (20, 620, 100, 32)
-ERASE_RECT = (130, 620, 90, 32)
-HINT_RECT = (230, 620, 90, 32)
-UNDO_RECT = (330, 620, 90, 32)
-RESIGN_RECT = (430, 620, 90, 32)
+NUM_PAD_Y = 572
+NOTES_RECT = (20, 628, 100, 32)
+ERASE_RECT = (130, 628, 90, 32)
+HINT_RECT = (230, 628, 90, 32)
+UNDO_RECT = (330, 628, 90, 32)
+RESIGN_RECT = (430, 628, 90, 32)
 
 LOG_X = 520
-LOG_Y = 360
+LOG_Y = 352
 LOG_W = 510
 LOG_H = 290
 
@@ -1218,10 +1218,10 @@ def _draw_button(rect, label, enabled):
         fill = rgb(45, 45, 52)
         border = rgb(90, 90, 100)
     drawRect(x, y, w, h, fill=fill, border=border, borderWidth=1, roundness=6)
-    drawLabel(label, x + w // 2, y + h // 2, size=15, bold=True, fill='white')
+    drawLabel(label, x + w // 2, y + h // 2, size=14, bold=True, fill='white')
 
 def _draw_field(rect, label, value, focused):
-    drawLabel(label, rect[0], rect[1] - 8, size=12, fill=rgb(214, 224, 255), align='leftTop')
+    drawLabel(label, rect[0], rect[1] - 6, size=12, fill=rgb(214, 224, 255), align='leftTop')
     if focused:
         fill = rgb(40, 44, 60)
         border = rgb(120, 170, 255)
@@ -1236,7 +1236,7 @@ def _draw_field(rect, label, value, focused):
 
 def _draw_own_board(app):
     drawLabel('You: ' + str(app.name) + '  ' + ('Championship' if app.mode == 'championship' else 'Practice') + '  Mistakes ' + str(app.mistakes) + '/3  Filled ' + str(_filled_count(app.board)) + '/81  ' + str(app.elapsed) + 's  Hints ' + str(int(app.hints)),
-              OWN_BOARD_X, OWN_BOARD_Y - 12, size=13, bold=True, fill='white', align='leftTop')
+              OWN_BOARD_X, OWN_BOARD_Y - 12, size=12, bold=False, fill=rgb(190, 200, 220), align='leftTop')
     for idx in range(81):
         r = idx // 9
         c = idx % 9
@@ -1271,8 +1271,8 @@ def _draw_own_board(app):
         drawLine(OWN_BOARD_X, OWN_BOARD_Y + p * OWN_CELL, OWN_BOARD_X + OWN_BOARD_W, OWN_BOARD_Y + p * OWN_CELL, fill=rgb(255, 255, 255), lineWidth=3)
 
 def _draw_opp_board(app):
-    drawLabel('Opponent: ' + str(app.opp_name) + '  ' + ('Championship' if app.opp_mode == 'championship' else 'Practice') + '  Mistakes ' + str(app.opp_mistakes) + '/3  Filled ' + str(_filled_count(app.opp_board)) + '/81  ' + str(app.opp_elapsed) + 's  Hints ' + str(int(app.opp_hints)),
-              OPP_BOARD_X, OPP_BOARD_Y - 12, size=13, bold=True, fill='white', align='leftTop')
+    drawLabel('Opponent: ' + str(app.opp_name) + '  ' + ('Champ' if app.opp_mode == 'championship' else 'Practice') + '  ' + str(app.opp_mistakes) + '/3  Hints ' + str(int(app.opp_hints)),
+              OPP_BOARD_X, OPP_BOARD_Y - 12, size=12, bold=False, fill=rgb(190, 200, 220), align='leftTop')
     for idx in range(81):
         r = idx // 9
         c = idx % 9
@@ -1336,14 +1336,14 @@ def _draw_end_banner(app):
     else:
         hint_text = 'You ' + str(int(app.hints)) + ' hints, opponent ' + str(int(app.opp_hints)) + ' hints'
         hint_fill = rgb(255, 220, 100)
-    drawRect(175, 275, 700, 185, fill=fill, border=border, borderWidth=3, roundness=14)
-    drawLabel(title, 525, 310, size=44, bold=True, fill='white')
-    drawLabel(detail, 525, 350, size=18, bold=True, fill='white')
-    drawLabel(hint_text, 525, 385, size=16, bold=True, fill=hint_fill)
-    drawLabel('Click Rematch or New Puzzle to play again.', 525, 420, size=14, fill='white')
+    drawRect(175, 254, 700, 156, fill=fill, border=border, borderWidth=3, roundness=14)
+    drawLabel(title, 525, 289, size=44, bold=True, fill='white')
+    drawLabel(detail, 525, 329, size=18, bold=True, fill='white')
+    drawLabel(hint_text, 525, 364, size=16, bold=True, fill=hint_fill)
+    drawLabel('Click Rematch or New Puzzle to play again.', 525, 399, size=14, fill='white')
 
 def redrawAll(app):
-    drawLabel('Sodoku Race', APP_WIDTH // 2, 8, size=12, fill=rgb(180, 190, 210))
+    drawLabel('Sodoku Race', APP_WIDTH // 2, 12, size=12, fill=rgb(180, 190, 210))
     joined = app.client is not None
     _draw_field(NAME_RECT, 'Name', app.name, app.focus == 'name')
     _draw_button(JOIN_CHAMP_RECT, 'Join Champ', not joined and not app.joining)
@@ -1376,7 +1376,7 @@ def redrawAll(app):
     _draw_own_board(app)
     _draw_opp_board(app)
     drawRect(OPP_PANEL_X, OPP_PANEL_Y, OPP_PANEL_W, OPP_PANEL_H, fill=rgb(30, 34, 48), border=rgb(47, 58, 90), borderWidth=1, roundness=8)
-    drawLabel('Opponent', OPP_PANEL_X + 14, OPP_PANEL_Y + 14, size=14, bold=True, fill='white', align='leftTop')
+    drawLabel('Details', OPP_PANEL_X + 14, OPP_PANEL_Y + 14, size=14, bold=True, fill='white', align='leftTop')
     drawLabel(str(app.opp_name), OPP_PANEL_X + 14, OPP_PANEL_Y + 38, size=13, fill=rgb(214, 224, 255), align='leftTop')
     drawLabel('Round ' + str(app.opp_round) + ' - ' + str(app.opp_difficulty), OPP_PANEL_X + 14, OPP_PANEL_Y + 62, size=13, fill=rgb(214, 224, 255), align='leftTop')
     drawLabel('Mistakes ' + str(app.opp_mistakes) + '/3', OPP_PANEL_X + 14, OPP_PANEL_Y + 86, size=13, fill=rgb(214, 224, 255), align='leftTop')
@@ -1386,13 +1386,14 @@ def redrawAll(app):
         drawLabel('Opponent in room', OPP_PANEL_X + 14, OPP_PANEL_Y + 158, size=13, fill=rgb(160, 255, 180), align='leftTop')
     else:
         drawLabel('No opponent yet', OPP_PANEL_X + 14, OPP_PANEL_Y + 158, size=13, fill=rgb(255, 200, 150), align='leftTop')
-    drawLabel('Room ' + str(app.room_id or '-'), OPP_PANEL_X + 14, OPP_PANEL_Y + 182, size=12, fill=rgb(180, 190, 210), align='leftTop')
-    drawLabel(app.stream_status, OPP_PANEL_X + 14, OPP_PANEL_Y + 206, size=12, fill=rgb(180, 190, 210), align='leftTop')
+    drawLabel('Room ' + str(app.room_id or '-')[:8], OPP_PANEL_X + 14, OPP_PANEL_Y + 176, size=12, fill=rgb(180, 190, 210), align='leftTop')
+    if not _is_game_over(app):
+        drawLabel(app.stream_status, OPP_PANEL_X + 14, OPP_PANEL_Y + 200, size=12, fill=rgb(180, 190, 210), align='leftTop')
     if app.notes_mode:
         notes_label = 'Notes: ON'
     else:
         notes_label = 'Notes: OFF (N)'
-    drawLabel(notes_label, 20, 606, size=12, fill=rgb(214, 224, 255), align='leftTop')
+    drawLabel(notes_label, 20, 614, size=12, fill=rgb(214, 224, 255), align='leftTop')
     for i in range(9):
         rx = 20 + i * 52
         drawRect(rx, NUM_PAD_Y, 48, 38, fill=rgb(38, 38, 46), border=rgb(110, 110, 130), borderWidth=1, roundness=6)
