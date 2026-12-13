@@ -1221,7 +1221,7 @@ def _draw_button(rect, label, enabled):
     drawLabel(label, x + w // 2, y + h // 2, size=14, bold=True, fill='white')
 
 def _draw_field(rect, label, value, focused):
-    drawLabel(label, rect[0], rect[1] - 6, size=12, fill=rgb(214, 224, 255), align='leftTop')
+    drawLabel(label, rect[0], rect[1] - 9, size=12, fill=rgb(214, 224, 255), align='leftTop')
     if focused:
         fill = rgb(40, 44, 60)
         border = rgb(120, 170, 255)
@@ -1343,7 +1343,7 @@ def _draw_end_banner(app):
     drawLabel('Click Rematch or New Puzzle to play again.', 525, 399, size=14, fill='white')
 
 def redrawAll(app):
-    drawLabel('Sodoku Race', APP_WIDTH // 2, 12, size=12, fill=rgb(180, 190, 210))
+    drawLabel('Sodoku Race', APP_WIDTH // 2, 11, size=12, fill=rgb(180, 190, 210))
     joined = app.client is not None
     _draw_field(NAME_RECT, 'Name', app.name, app.focus == 'name')
     _draw_button(JOIN_CHAMP_RECT, 'Join Champ', not joined and not app.joining)
