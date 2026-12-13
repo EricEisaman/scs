@@ -41,9 +41,13 @@ import random
 APP_WIDTH = 1050
 APP_HEIGHT = 700
 
-ENVIRONMENT_NAME = 'sodoku-race'
-GAME_ID = 'sodoku-race'
-GAME_MODE = 'default'
+ENVIRONMENT_CHAMPIONSHIP = 'sodoku-race-championship'
+GAME_ID_CHAMPIONSHIP = 'sodoku-race-championship'
+ENVIRONMENT_PRACTICE = 'sodoku-race-practice'
+GAME_ID_PRACTICE = 'sodoku-race-practice'
+ENVIRONMENT_NAME = ENVIRONMENT_PRACTICE
+GAME_ID = GAME_ID_PRACTICE
+GAME_MODE = 'practice'
 DISCONNECTION_TIME_SEC = 60
 EMPTY_GAME_TTL_SEC = 300
 HEARTBEAT_STEPS = 600
@@ -77,18 +81,26 @@ GAME_STATE_SCHEMA = {
         'color': {'type': 'string', 'authority': 'client'},
         'selected': {'type': 'int', 'authority': 'client',
                      'min': -1, 'max': 80, 'default': -1},
+        'hints': {'type': 'int', 'authority': 'client',
+                     'min': 0, 'default': 0},
+        'hint_cells': {'type': 'string', 'authority': 'client',
+                     'max': 81},
+        'mode': {'type': 'string', 'authority': 'client',
+                     'default': 'practice'},
     },
 }
 
-NAME_RECT = (20, 18, 200, 32)
-JOIN_RECT = (230, 18, 90, 32)
-LEAVE_RECT = (330, 18, 90, 32)
-NEW_RECT = (430, 18, 110, 32)
-REMATCH_RECT = (550, 18, 110, 32)
-EASY_RECT = (670, 18, 70, 32)
-MED_RECT = (745, 18, 80, 32)
-HARD_RECT = (830, 18, 70, 32)
-RECONNECT_RECT = (910, 18, 120, 32)
+NAME_RECT = (20, 18, 150, 32)
+JOIN_CHAMP_RECT = (180, 18, 120, 32)
+JOIN_PRACTICE_RECT = (310, 18, 130, 32)
+JOIN_RECT = JOIN_CHAMP_RECT
+LEAVE_RECT = (450, 18, 70, 32)
+NEW_RECT = (530, 18, 90, 32)
+REMATCH_RECT = (630, 18, 90, 32)
+EASY_RECT = (730, 18, 60, 32)
+MED_RECT = (800, 18, 70, 32)
+HARD_RECT = (880, 18, 60, 32)
+RECONNECT_RECT = (950, 18, 80, 32)
 
 OWN_BOARD_X = 20
 OWN_BOARD_Y = 88
@@ -404,6 +416,9 @@ def _game_state_payload(app):
         'name': str(app.name or 'player'),
         'color': str(app.my_color),
         'selected': int(app.selected),
+        'hints': int(app.hints),
+        'hint_cells': _board_to_str(app.hint_cells),
+        'mode': str(app.mode),
     }
 
 def _is_game_over(app):
@@ -470,6 +485,8 @@ def _reset_to_puzzle(app):
     app.board = list(app.puzzle)
     app.notes = _empty_notes()
     app.mistakes = 0
+    app.hints = 0
+    app.hint_cells = [0] * 81
     app.finished = 0
     app.resigned = 0
     app.selected = -1
@@ -484,7 +501,7 @@ def _push_undo(app):
     snap_notes = []
     for s in app.notes:
         snap_notes.append(set(s))
-    app.undo.append((list(app.board), snap_notes, int(app.mistakes)))
+    app.undo.append((list(app.board), snap_notes, int(app.mistakes), list(app.hint_cells)))
     if len(app.undo) > 50:
         app.undo = app.undo[1:]
 
@@ -551,6 +568,18 @@ def _parse_game_state_entry(app, entry, fallback_id=None):
         opp_seed = int(state.get('seed', 0))
     except Exception:
         opp_seed = 0
+    try:
+        opp_hints = int(state.get('hints', 0))
+    except Exception:
+        opp_hints = 0
+    _hc = state.get('hint_cells')
+    if isinstance(_hc, str):
+        opp_hint_cells = _str_to_board(_hc)
+        if opp_hint_cells is None:
+            opp_hint_cells = [0] * 81
+    else:
+        opp_hint_cells = [0] * 81
+    opp_mode = state.get('mode') or 'practice'
     opp_difficulty = state.get('difficulty') or 'medium'
     opp_name = state.get('name') or 'opponent'
     opp_color = state.get('color') or 'rgb(255,120,120)'
@@ -572,6 +601,9 @@ def _parse_game_state_entry(app, entry, fallback_id=None):
     app.opp_color = opp_color
     app.opp_selected = opp_selected
     app.opp_seed = opp_seed
+    app.opp_hints = opp_hints
+    app.opp_hint_cells = list(opp_hint_cells)
+    app.opp_mode = opp_mode
     if opp_round > app.round:
         app.round = opp_round
         app.difficulty = opp_difficulty
@@ -755,14 +787,17 @@ async def do_join(app):
     try:
         client = _make_client(app)
         data = await client.join_realtime(
-            environment_name=ENVIRONMENT_NAME,
+            environment_name=ENVIRONMENT_CHAMPIONSHIP if app.mode == 'championship' else ENVIRONMENT_PRACTICE,
             character_name=name,
-            game_id=GAME_ID,
+            game_id=GAME_ID_CHAMPIONSHIP if app.mode == 'championship' else GAME_ID_PRACTICE,
             display_name=name,
-            skill=1000,
+            skill={'rating': 1500} if app.mode == 'championship' else {'rating': 1000},
             max_players_per_room=2,
             min_players_per_room=1,
-            requires_matchmaking=False,
+            requires_matchmaking=True if app.mode == 'championship' else False,
+            max_initial_skill_gap=100 if app.mode == 'championship' else None,
+            gap_widen_per_sec=5 if app.mode == 'championship' else None,
+            max_skill_gap=300 if app.mode == 'championship' else None,
             disconnection_time_sec=DISCONNECTION_TIME_SEC,
             empty_game_ttl_sec=EMPTY_GAME_TTL_SEC,
             game_state_schema=GAME_STATE_SCHEMA)
@@ -894,6 +929,9 @@ def _erase_cell(app):
 def _hint(app):
     if _is_game_over(app):
         return
+    if app.mode == 'championship':
+        add_log(app, 'Hints blocked in championship.')
+        return
     if app.selected < 0 or app.selected > 80:
         return
     idx = app.selected
@@ -902,6 +940,8 @@ def _hint(app):
     if app.board[idx] != 0:
         return
     _push_undo(app)
+    app.hint_cells[idx] = 1
+    app.hints = int(app.hints) + 1
     app.board[idx] = app.solution[idx]
     app.notes[idx] = set()
     app.dirty = True
@@ -913,7 +953,12 @@ def _hint(app):
 def _undo(app):
     if len(app.undo) == 0:
         return
-    board, notes, mistakes = app.undo.pop()
+    _popped = app.undo.pop()
+    if len(_popped) == 4:
+        board, notes, mistakes, _hc2 = _popped
+        app.hint_cells = list(_hc2)
+    else:
+        board, notes, mistakes = _popped
     app.board = list(board)
     restored = []
     for s in notes:
@@ -943,6 +988,9 @@ def onAppStart(app):
     app.selected = -1
     app.notes_mode = False
     app.mistakes = 0
+    app.hints = 0
+    app.hint_cells = [0] * 81
+    app.mode = 'practice'
     app.finished = 0
     app.resigned = 0
     app.elapsed = 0
@@ -956,6 +1004,9 @@ def onAppStart(app):
     app.opp_board = list(app.puzzle)
     app.opp_notes = _empty_notes()
     app.opp_mistakes = 0
+    app.opp_hints = 0
+    app.opp_hint_cells = [0] * 81
+    app.opp_mode = 'practice'
     app.opp_finished = 0
     app.opp_resigned = 0
     app.opp_elapsed = 0
@@ -992,7 +1043,16 @@ def onMousePress(app, x, y):
         app.focus = 'name'
         return
     app.focus = None
-    if _inside(x, y, JOIN_RECT):
+    if _inside(x, y, JOIN_CHAMP_RECT) or _inside(x, y, JOIN_PRACTICE_RECT):
+        if app.client is None:
+            if _inside(x, y, JOIN_CHAMP_RECT):
+                app.mode = 'championship'
+            else:
+                app.mode = 'practice'
+            app.hints = 0
+            app.hint_cells = [0] * 81
+            app.opp_hints = 0
+            app.opp_hint_cells = [0] * 81
         aio.run(do_join(app))
         return
     if _inside(x, y, LEAVE_RECT):
@@ -1175,7 +1235,7 @@ def _draw_field(rect, label, value, focused):
     drawLabel(shown, rect[0] + 8, rect[1] + rect[3] // 2, size=16, fill='white', align='left')
 
 def _draw_own_board(app):
-    drawLabel('You: ' + str(app.name) + '  Mistakes ' + str(app.mistakes) + '/3  Filled ' + str(_filled_count(app.board)) + '/81  ' + str(app.elapsed) + 's',
+    drawLabel('You: ' + str(app.name) + '  ' + ('Championship' if app.mode == 'championship' else 'Practice') + '  Mistakes ' + str(app.mistakes) + '/3  Filled ' + str(_filled_count(app.board)) + '/81  ' + str(app.elapsed) + 's  Hints ' + str(int(app.hints)),
               OWN_BOARD_X, OWN_BOARD_Y - 12, size=13, bold=True, fill='white', align='leftTop')
     for idx in range(81):
         r = idx // 9
@@ -1197,6 +1257,7 @@ def _draw_own_board(app):
                 col = rgb(180, 220, 255)
             else:
                 col = rgb(255, 255, 255)
+            if app.hint_cells[idx] == 1: col = rgb(255, 180, 80)
             drawLabel(str(app.board[idx]), x + OWN_CELL // 2, y + OWN_CELL // 2, size=26, bold=True, fill=col)
         elif len(app.notes[idx]) > 0:
             for d in range(1, 10):
@@ -1210,7 +1271,7 @@ def _draw_own_board(app):
         drawLine(OWN_BOARD_X, OWN_BOARD_Y + p * OWN_CELL, OWN_BOARD_X + OWN_BOARD_W, OWN_BOARD_Y + p * OWN_CELL, fill=rgb(255, 255, 255), lineWidth=3)
 
 def _draw_opp_board(app):
-    drawLabel('Opponent: ' + str(app.opp_name) + '  Mistakes ' + str(app.opp_mistakes) + '/3  Filled ' + str(_filled_count(app.opp_board)) + '/81  ' + str(app.opp_elapsed) + 's',
+    drawLabel('Opponent: ' + str(app.opp_name) + '  ' + ('Championship' if app.opp_mode == 'championship' else 'Practice') + '  Mistakes ' + str(app.opp_mistakes) + '/3  Filled ' + str(_filled_count(app.opp_board)) + '/81  ' + str(app.opp_elapsed) + 's  Hints ' + str(int(app.opp_hints)),
               OPP_BOARD_X, OPP_BOARD_Y - 12, size=13, bold=True, fill='white', align='leftTop')
     for idx in range(81):
         r = idx // 9
@@ -1228,17 +1289,65 @@ def _draw_opp_board(app):
             border = rgb(80, 80, 95)
         drawRect(x, y, OPP_CELL, OPP_CELL, fill=fill, border=border, borderWidth=1)
         if app.opp_board[idx] != 0:
-            drawLabel(str(app.opp_board[idx]), x + OPP_CELL // 2, y + OPP_CELL // 2, size=14, bold=True, fill='white')
+            opp_col = rgb(255, 180, 80) if app.opp_hint_cells[idx] == 1 else rgb(255, 255, 255)
+            drawLabel(str(app.opp_board[idx]), x + OPP_CELL // 2, y + OPP_CELL // 2, size=14, bold=True, fill=opp_col)
     for i in range(4):
         p = i * 3
         drawLine(OPP_BOARD_X + p * OPP_CELL, OPP_BOARD_Y, OPP_BOARD_X + p * OPP_CELL, OPP_BOARD_Y + OPP_BOARD_H, fill=rgb(255, 255, 255), lineWidth=2)
         drawLine(OPP_BOARD_X, OPP_BOARD_Y + p * OPP_CELL, OPP_BOARD_X + OPP_BOARD_W, OPP_BOARD_Y + p * OPP_CELL, fill=rgb(255, 255, 255), lineWidth=2)
 
+def _draw_end_banner(app):
+    if not _is_game_over(app):
+        return
+    if app.winner_id == 'you':
+        title = 'YOU WIN'
+        fill = rgb(18, 110, 45)
+        border = rgb(140, 255, 170)
+    elif app.winner_id == 'opp':
+        title = 'YOU LOSE'
+        fill = rgb(165, 28, 28)
+        border = rgb(255, 130, 130)
+    elif app.end_reason == 'both-bust':
+        title = 'DRAW'
+        fill = rgb(140, 110, 0)
+        border = rgb(255, 220, 90)
+    else:
+        return
+    detail = app.status
+    if '! ' in detail:
+        detail = detail.split('! ', 1)[1]
+    if app.mode == 'championship':
+        hint_text = 'Championship, no hints'
+        hint_fill = rgb(180, 255, 190)
+    elif app.winner_id == 'you':
+        if int(app.hints) > 0:
+            hint_text = 'Aided by ' + str(int(app.hints)) + ' hints'
+            hint_fill = rgb(255, 180, 80)
+        else:
+            hint_text = 'No hints, clean win'
+            hint_fill = rgb(180, 255, 190)
+    elif app.winner_id == 'opp':
+        if int(app.opp_hints) > 0:
+            hint_text = 'Opponent aided by ' + str(int(app.opp_hints)) + ' hints'
+            hint_fill = rgb(255, 180, 80)
+        else:
+            hint_text = 'Opponent used no hints'
+            hint_fill = rgb(180, 255, 190)
+    else:
+        hint_text = 'You ' + str(int(app.hints)) + ' hints, opponent ' + str(int(app.opp_hints)) + ' hints'
+        hint_fill = rgb(255, 220, 100)
+    drawRect(175, 275, 700, 185, fill=fill, border=border, borderWidth=3, roundness=14)
+    drawLabel(title, 525, 310, size=44, bold=True, fill='white')
+    drawLabel(detail, 525, 350, size=18, bold=True, fill='white')
+    drawLabel(hint_text, 525, 385, size=16, bold=True, fill=hint_fill)
+    drawLabel('Click Rematch or New Puzzle to play again.', 525, 420, size=14, fill='white')
+
 def redrawAll(app):
     drawLabel('Sodoku Race', APP_WIDTH // 2, 8, size=12, fill=rgb(180, 190, 210))
     joined = app.client is not None
     _draw_field(NAME_RECT, 'Name', app.name, app.focus == 'name')
-    _draw_button(JOIN_RECT, 'Join', not joined and not app.joining)
+    _draw_button(JOIN_CHAMP_RECT, 'Join Champ', not joined and not app.joining)
+    _draw_button(JOIN_PRACTICE_RECT, 'Join Practice', not joined and not app.joining)
     _draw_button(LEAVE_RECT, 'Leave', joined)
     _draw_button(NEW_RECT, 'New Puzzle', True)
     _draw_button(REMATCH_RECT, 'Rematch', True)
@@ -1246,8 +1355,24 @@ def redrawAll(app):
     _draw_button(MED_RECT, 'Medium', app.difficulty != 'medium')
     _draw_button(HARD_RECT, 'Hard', app.difficulty != 'hard')
     _draw_button(RECONNECT_RECT, 'Reconnect', joined)
-    drawRect(20, 58, 1010, 24, fill=rgb(30, 34, 48), border=rgb(47, 58, 90), borderWidth=1, roundness=6)
-    drawLabel(app.status, 28, 70, size=13, bold=True, fill=rgb(214, 224, 255), align='left')
+    if _is_game_over(app) and app.winner_id == 'you':
+        _status_fill = rgb(18, 110, 45)
+        _status_border = rgb(140, 255, 170)
+        _status_text = rgb(255, 255, 255)
+    elif _is_game_over(app) and app.winner_id == 'opp':
+        _status_fill = rgb(165, 28, 28)
+        _status_border = rgb(255, 130, 130)
+        _status_text = rgb(255, 255, 255)
+    elif _is_game_over(app) and app.end_reason == 'both-bust':
+        _status_fill = rgb(140, 110, 0)
+        _status_border = rgb(255, 220, 90)
+        _status_text = rgb(255, 255, 255)
+    else:
+        _status_fill = rgb(30, 34, 48)
+        _status_border = rgb(47, 58, 90)
+        _status_text = rgb(214, 224, 255)
+    drawRect(20, 58, 1010, 24, fill=_status_fill, border=_status_border, borderWidth=1, roundness=6)
+    drawLabel(app.status, 28, 70, size=13, bold=True, fill=_status_text, align='left')
     _draw_own_board(app)
     _draw_opp_board(app)
     drawRect(OPP_PANEL_X, OPP_PANEL_Y, OPP_PANEL_W, OPP_PANEL_H, fill=rgb(30, 34, 48), border=rgb(47, 58, 90), borderWidth=1, roundness=8)
@@ -1282,6 +1407,8 @@ def redrawAll(app):
               LOG_X + 10, LOG_Y + 10, size=11, fill=rgb(214, 224, 255), align='leftTop')
     for i in range(len(app.log)):
         drawLabel(app.log[i], LOG_X + 10, LOG_Y + 32 + i * 28, size=12, fill=rgb(214, 255, 214), align='leftTop')
+    _draw_end_banner(app)
+
     drawLabel('Click a cell, then 1-9 or the pad. N Notes, H Hint, U Undo, Backspace Erase, Arrows move, R Rematch.',
               20, 678, size=12, fill=rgb(180, 190, 210), align='leftTop')
 
