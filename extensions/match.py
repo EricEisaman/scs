@@ -957,6 +957,14 @@ class MatchClient(object):
     # -- identity helpers -------------------------------------------------
 
     @property
+    def game_state_schema(self):
+        return self.character_schema
+
+    @game_state_schema.setter
+    def game_state_schema(self, value):
+        self.character_schema = value
+
+    @property
     def is_joined(self):
         return self.client_id is not None and not self.disconnected
 
@@ -1098,6 +1106,11 @@ class MatchClient(object):
         When config=... is passed and it already carries a
         schema, that schema is left alone. characterSchema /
         character_state_schema spellings are accepted as aliases.
+        game_state_schema / gameStateSchema / GAME_STATE_SCHEMA
+        are accepted as the same alias, so an app can declare
+        GAME_STATE_SCHEMA and pass game_state_schema=GAME_STATE_SCHEMA;
+        it is sent on the wire as config.character_schema, the
+        schema slot the server stores per game_id.
         """
         if requires_turn_based is None:
             requires_turn_based = True
@@ -1107,7 +1120,8 @@ class MatchClient(object):
             requires_matchmaking = True
         if character_schema is None:
             for _alias in ('characterSchema', 'character_state_schema',
-                           'characterStateSchema'):
+                           'characterStateSchema', 'game_state_schema',
+                           'gameStateSchema', 'GAME_STATE_SCHEMA'):
                 if isinstance(kwargs.get(_alias), dict):
                     character_schema = kwargs.get(_alias)
                     break
@@ -1236,7 +1250,8 @@ class MatchClient(object):
             requires_turn_based = True
         if character_schema is None:
             for _alias in ('characterSchema', 'character_state_schema',
-                           'characterStateSchema'):
+                           'characterStateSchema', 'game_state_schema',
+                           'gameStateSchema', 'GAME_STATE_SCHEMA'):
                 if isinstance(kwargs.get(_alias), dict):
                     character_schema = kwargs.get(_alias)
                     break
@@ -1654,6 +1669,12 @@ class MatchClient(object):
             self._note_disconnect(result)
             return failed
         return result.get('data')
+
+    async def publish_game_state(self, game_state, character_id=None):
+        """Alias for publish_character_state for games whose
+        schema is GAME_STATE_SCHEMA. The wire body is unchanged;
+        the fields published are the GAME_STATE_SCHEMA fields."""
+        return await self.publish_character_state(game_state, character_id=character_id)
 
     async def publish_item_state(self, item_state, item_id=None):
         """PATCH item-state.
