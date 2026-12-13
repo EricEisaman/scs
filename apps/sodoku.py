@@ -131,9 +131,7 @@ LOG_Y = 352
 LOG_W = 510
 LOG_H = 290
 
-# [STRIPPED 75 bytes]
 # Sudoku engine: generator + solver, seeded, unique-solution check.
-# [STRIPPED 75 bytes]
 
 def _candidates(board, idx):
     row = idx // 9
@@ -323,9 +321,7 @@ def _filled_count(board):
             n = n + 1
     return n
 
-# [STRIPPED 75 bytes]
 # Small helpers.
-# [STRIPPED 75 bytes]
 
 def _inside(x, y, rect):
     return rect[0] <= x <= rect[0] + rect[2] and rect[1] <= y <= rect[1] + rect[3]
@@ -505,9 +501,7 @@ def _push_undo(app):
     if len(app.undo) > 50:
         app.undo = app.undo[1:]
 
-# [STRIPPED 75 bytes]
 # Multiplayer: apply opponent GAME_STATE_SCHEMA, publish own.
-# [STRIPPED 75 bytes]
 
 def _parse_client_left(app, entry):
     cid = entry
@@ -876,9 +870,7 @@ async def do_rematch(app):
     if app.client is not None:
         await do_publish_game_state(app)
 
-# [STRIPPED 75 bytes]
 # Game actions.
-# [STRIPPED 75 bytes]
 
 def _place_digit(app, digit):
     if _is_game_over(app):
@@ -970,9 +962,7 @@ def _undo(app):
     app.dirty = True
     _check_end(app)
 
-# [STRIPPED 75 bytes]
 # SCS events.
-# [STRIPPED 75 bytes]
 
 def onAppStart(app):
     app.background = gradient(rgb(18, 18, 20), rgb(30, 34, 48), start='top')
@@ -1202,9 +1192,7 @@ def onStep(app):
         if app.dirty:
             aio.run(do_publish_game_state(app))
 
-# [STRIPPED 75 bytes]
 # View.
-# [STRIPPED 75 bytes]
 
 def _draw_button(rect, label, enabled):
     x = rect[0]
@@ -1404,7 +1392,7 @@ def redrawAll(app):
     _draw_button(UNDO_RECT, 'Undo', len(app.undo) > 0)
     _draw_button(RESIGN_RECT, 'Resign', not _is_game_over(app))
     drawRect(LOG_X, LOG_Y, LOG_W, LOG_H, fill=rgb(10, 10, 10), border=rgb(68, 68, 78), borderWidth=1, roundness=6)
-    drawLabel('Log - GAME_STATE_SCHEMA: [STRIPPED 102 bytes]',
+    drawLabel('Log - GAME_STATE_SCHEMA: SIGMA SCHOLAR ALLIANCE',
               LOG_X + 10, LOG_Y + 10, size=11, fill=rgb(214, 224, 255), align='leftTop')
     for i in range(len(app.log)):
         drawLabel(app.log[i], LOG_X + 10, LOG_Y + 32 + i * 28, size=12, fill=rgb(214, 255, 214), align='leftTop')
