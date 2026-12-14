@@ -355,6 +355,14 @@ def _sync_from_client(app):
         app.is_synchronizer = bool(app.client.is_synchronizer)
     except Exception:
         pass
+    try:
+        if getattr(app.client, 'match_status', None) is not None: app.match_status = app.client.match_status
+    except Exception:
+        pass
+    try:
+        if getattr(app.client, 'queue_position', None) is not None: app.queue_position = app.client.queue_position
+    except Exception:
+        pass
 
 def _on_stream_open(app):
     app.stream_open = True
@@ -799,7 +807,7 @@ async def do_join(app):
             display_name=name,
             skill={'rating': 1500} if app.mode == 'championship' else {'rating': 1000},
             max_players_per_room=2,
-            min_players_per_room=1,
+            min_players_per_room=2,
             requires_matchmaking=True,
             max_initial_skill_gap=100 if app.mode == 'championship' else None,
             gap_widen_per_sec=5 if app.mode == 'championship' else None,
