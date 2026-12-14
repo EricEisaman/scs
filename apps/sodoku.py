@@ -41,10 +41,10 @@ import random
 APP_WIDTH = 1050
 APP_HEIGHT = 700
 
-ENVIRONMENT_CHAMPIONSHIP = 'sodoku-race-championship-v2'
-GAME_ID_CHAMPIONSHIP = 'sodoku-race-championship-v2'
-ENVIRONMENT_PRACTICE = 'sodoku-race-practice-v2'
-GAME_ID_PRACTICE = 'sodoku-race-practice-v2'
+ENVIRONMENT_CHAMPIONSHIP = 'sodoku-race-championship-v3'
+GAME_ID_CHAMPIONSHIP = 'sodoku-race-championship-v3'
+ENVIRONMENT_PRACTICE = 'sodoku-race-practice-v3'
+GAME_ID_PRACTICE = 'sodoku-race-practice-v3'
 ENVIRONMENT_NAME = ENVIRONMENT_PRACTICE
 GAME_ID = GAME_ID_PRACTICE
 GAME_MODE = 'practice'
